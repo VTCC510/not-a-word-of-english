@@ -1,0 +1,84 @@
+# 更新与维护档案 (CHANGELOG)
+
+本文件记录 `not-a-word-of-english`（一点英语都不会）自 `v1.0.0` 起每次版本迭代的核心改动、适配的 Antigravity 客户端版本、涉及模块以及**关键踩坑与设计决策**，用于在多轮对话或上下文压缩后快速还原历史细节。
+
+---
+
+## [Unreleased] / 待发布维护记录
+
+> 每次完成新版本适配或重要修复后，请按下方结构补充记录并迁移至正式版本标题下：
+> - **适配范围 / 修复问题**：
+> - **核心改动与涉及文件**：
+> - **踩坑与原因说明**：
+> - **验证结果**：`node cli.js check` / `npm test`
+
+---
+
+## v1.0.9 (2026-11-28) · `d8729b0`
+
+- **适配版本**：Google Antigravity `2.36.0`
+- **涉及文件**：`src/main-hook.js`、`src/dom-engine.js`、`tools/build-payload.js`、`tools/auto-heal.js`、`dict/ui-static.json`、`dict/ui-patterns.json`、`dict/high-risk-bilingual.json`、`dict/native-menu.json`、`tests/{dom-engine,main-hook,build-payload,auto-heal}.test.js`、`package.json`、`README.md`
+- **核心改动与踩坑原因**：
+  1. **`plugin://` Swarm Board 子帧语言同步与首屏防漏译**：修复子帧无法同步主窗口当前语言模式的问题，新增基于 `window.parent.postMessage` 的 `__naweQueryMode` / `__naweSyncMode` 握手协议；在主进程 `protocol.handle('plugin')` 中直接拦截 `/preload.js` 注入渲染引擎并删除旧 `content-length`，避免外部字体加载阻塞导致渲染前漏译。
+  2. **含 `/swarm` 的富文本段落翻译**：支持 Swarm Board 中包含 `/swarm` 指令标签的 `innerHTML` 段落翻译，同时确保 `/swarm` 标识符本身不被改写。
+  3. **2.36.0 新增 UI 覆盖**：补全 Side Question 空状态提示、Agent 选择器、已选 Agent 标签/悬浮提示、Orchestrator 行文案、Agent 弹窗及首页问候语等词条。
+
+## v1.0.8 (2026-11-26) · `65d02b9`
+
+- **涉及文件**：`cli.js`、`src/main-hook.js`、`src/dom-engine.js`、`tools/auto-heal.js`、`tools/build-payload.js`、`dict/{native-menu,ui-static,ui-patterns,high-risk-bilingual}.json`、`tests/{auto-heal,main-hook,dom-engine,build-payload}.test.js`、`package.json`、`README.md`
+- **核心改动与踩坑原因**：
+  1. **攻克 Electron 44 冻结导出导致的右键菜单失效**：新版 Electron 将导出的 `Menu`/`ipcMain`/`dialog`/`Tray` 设为只读/不可配置，传统属性覆写失效。主进程引入 `installModuleLoadHook(require('module'))` 与 `createElectronProxy`，以完全符合 ES6 Proxy 不变量的对象代理替代直接覆写。
+  2. **三层更新自愈守护（Update Auto-Heal）**：官方 NSIS 更新会覆盖 `resources/app.asar` 并清空 `resources/.nawe-backups`。新增 `tools/auto-heal.js`，通过主进程拦截 `updater:quit-and-install` / `updater:apply` 在 `os.tmpdir()` 拉起独立 `--post-update-watch` 守护进程，结合用户持久目录 `~/.gemini/config/hooks.json` 的 `SessionStart` / `PreInvocation` 钩子实现更新后自动备份新版并弹出【确定】一键恢复窗口（`restore` 时自动清理钩子）。
+  3. **SSH 远程连接支持**：新增 `dist/remote/sshPromptPreload.js` 注入入口，补全 Open SSH Host 弹窗与 SSH 远程安全确认提示汉化。
+
+## v1.0.7 (2026-11-26) · `aaec8a7`
+
+- **涉及文件**：`src/main-hook.js`、`src/dom-engine.js`、`dict/{native-menu,ui-static,ui-patterns,high-risk-bilingual}.json`、`tests/{dom-engine,main-hook}.test.js`、`package.json`
+- **核心改动与踩坑原因**：
+  1. **原生右键菜单与 Sidecar 初版打通**：打通 `ipcMain.handle('window:show-context-menu')`（保留菜单项 `id`）与 preload `invoke` 预翻译双链路，并用 `WeakSet` 防止 `Menu.prototype.popup` 递归重建；初版支持 `defaultSession.registerPreloadScript({ type: 'frame' })` 注入 `plugin://` 子帧。
+  2. **精细化 `Cancel` 语义区分**：常规界面中的 `Cancel` 翻译为纯中文 `取消`，仅在高风险审批弹窗上下文中强制显示双语 `取消 (Cancel)`。
+  3. **相邻拆分文本节点安全合并**：支持合并 React/JSX 拆分的相邻文本节点以提升匹配率，同时加边界守卫防止误伤 `Use` + `Voice` 等独立按钮组合。
+  4. **界面补全**：补全 Automations、Review、Search、Open File、Feedback、Code Block 与 Swarm UI 词库。
+
+## v1.0.6 (2026-11-26) · `3f42c75`
+
+- **适配版本**：Google Antigravity `2.35.2`
+- **涉及文件**：`dict/{ui-static,ui-patterns,high-risk-bilingual}.json`、`tests/dom-engine.test.js`、`README.md`、`package.json`（移除冗余 `SECURITY.md`）
+- **核心改动**：适配 Antigravity `2.35.2` 新增的运行中模型切换提示、侧边栏显示选项、命令面板（Command Palette）以及项目/对话右键与操作菜单。
+
+## v1.0.5 (2026-11-25) · `89eec28`
+
+- **适配版本**：Google Antigravity `2.34.0` ~ `2.35.1`
+- **涉及文件**：`cli.js`、`src/{dom-engine,main-hook}.js`、`tools/{patcher,build-payload}.js`、`dict/*.json`、`tests/{dom-engine,main-hook,patcher}.test.js`、`启动汉化工具.bat`、`README.md`、`package.json`
+- **核心改动与踩坑原因**：
+  1. **大规模 UI 与全应用市场覆盖**：新增 Antigravity `2.34` ~ `2.35.1` 的模型/积分配额面板、Orchestrator、Permissions、Browser Rules、Customizations/Skills 以及应用市场全部 9 大分类 108 款插件详情页词库（新增静态词条约 4000 条、动态模板约 1500 行）。
+  2. **抗版本漂移归一化引擎**：在 `dom-engine.js` 与 `main-hook.js` 中引入排版/大小写/弯引号/省略号/连字符/尾随标点归一化匹配，减少客户端小版本微调导致的掉译。
+  3. **客户端内一键重启换包**：主进程新增 `pending-swap.json` 轮询监听器，补丁就绪后直接在客户端窗口内弹出原生【立即重启生效】对话框，解决命令行沙盒拦截弹窗的痛点。
+
+## v1.0.4 (2026-11-20) · `5bddc53`
+
+- **涉及文件**：`src/dom-engine.js`、`dict/{sandbox-rules,ui-patterns,ui-static}.json`、`tests/dom-engine.test.js`、`package.json`
+- **核心改动**：补全全部内置斜杠指令的中文说明、技能动态匹配模板以及语音输入悬浮提示词。
+
+## v1.0.3 (2026-11-20) · `425cc19`
+
+- **涉及文件**：`src/{dom-engine,main-hook}.js`、`dict/{native-menu,sandbox-rules,ui-patterns,ui-static}.json`、`tests/{dom-engine,main-hook}.test.js`、`package.json`
+- **核心改动与踩坑原因**：支持在 AI 正文与文件查看器内触发划词悬浮工具栏的翻译；支持将带快捷键后缀的按钮（如 `Copy Ctrl+C`）拆分为中文标签 + 原样保留快捷键后缀，并补全复制菜单词条。
+
+## v1.0.2 (2026-11-20) · `ca1d80a`
+
+- **涉及文件**：`src/dom-engine.js`、`dict/{high-risk-bilingual,sandbox-rules,ui-patterns}.json`、`tests/dom-engine.test.js`、`package.json`
+- **核心改动与踩坑原因**：修复终端命令审批选项中含有内部单引号、中文路径、换行符及 PowerShell `$env:` 变量时匹配失败及局部重复替换导致循环的问题。
+
+## v1.0.1 (2026-11-20) · `bce3831`
+
+- **涉及文件**：`src/dom-engine.js`、`dict/{ui-patterns,ui-static}.json`、`tests/dom-engine.test.js`、`package.json`
+- **核心改动与踩坑原因**：新增 `strictBareCommandSlugs` 守卫，严格保护不带 `/` 前缀的裸指令标识符（如 `goal`、`grill-me`、`teamwork`），仅翻译斜杠类型提示菜单中的描述文本。
+
+## v1.0.0 (2026-11-20) · `cbe24bb`
+
+- **核心里程碑**：项目首个正式版发布，确立整体无依赖安全架构：
+  - `tools/asar-lite.js`：纯原生 ASAR 4 字节对齐 Pickle 解析与分块 SHA-256 校验；
+  - `tools/patcher.js`：独立 `.nawe-backups` 防覆写原版备份、第三方补丁防污染检测、两段式热换包与无损还原；
+  - `src/main-hook.js`：主进程无侵入菜单/托盘/弹窗代理；
+  - `src/dom-engine.js`：渲染层两级物理免疫沙盒、右下角 Shadow DOM 语言切换器与异常自动熔断机制。
