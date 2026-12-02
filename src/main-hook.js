@@ -729,6 +729,19 @@ function registerSessionFramePreload(targetSession, framePreloadPath, preloadSta
   return did;
 }
 
+function isSshRemoteSession(targetSession) {
+  try {
+    if (!targetSession || typeof targetSession.getStoragePath !== 'function') return false;
+    const storagePath = targetSession.getStoragePath();
+    if (typeof storagePath !== 'string' || !storagePath) return false;
+    const normalized = storagePath.replace(/\\/g, '/').replace(/\/+$/, '');
+    const baseName = normalized.split('/').pop() || '';
+    return /(?:^|\/)Partitions\/ssh-/i.test(normalized) || /^ssh-/i.test(baseName);
+  } catch (_) {
+    return false;
+  }
+}
+
 function registerDefaultSessionFramePreload(
   electron,
   options = {},
@@ -748,6 +761,12 @@ function registerDefaultSessionFramePreload(
       electron.app.on('session-created', (sess) => {
         if (sess && typeof sess.getStoragePath === 'function' && !sess.getStoragePath()) {
           // 跳过临时无状态/隔离 webview partition（仅对持久或默认 session 注册）
+          return;
+        }
+        if (isSshRemoteSession(sess)) {
+          // SSH 远程分区由 remoteWindowSecurity.removeSessionPreloads 清理 session 级 preload，
+          // 此处仅包装 plugin:// 协议处理器，跳过 registerPreloadScript 以避免安全校验冲突。
+          wrapSessionPluginProtocol(sess, getPayload);
           return;
         }
         registerSessionFramePreload(sess, framePreloadPath, preloadState, getPayload);
@@ -954,13 +973,22 @@ function startPendingSwapWatcher(electron, rawShowMessageBox, options = {}) {
 
   function defaultTriggerSwap(info) {
     try {
-      if (process.platform === 'win32' && info.swapScriptPath && fs.existsSync(info.swapScriptPath)) {
-        const child = spawn('cmd.exe', ['/c', info.swapScriptPath, '--auto'], {
-          detached: true,
-          stdio: 'ignore',
-          windowsHide: true,
-        });
-        child.unref();
+      if (process.platform === 'win32') {
+        if (info.swapVbsPath && fs.existsSync(info.swapVbsPath)) {
+          const child = spawn('wscript.exe', ['//B', '//NoLogo', info.swapVbsPath], {
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true,
+          });
+          child.unref();
+        } else if (info.swapScriptPath && fs.existsSync(info.swapScriptPath)) {
+          const child = spawn('cmd.exe', ['/c', info.swapScriptPath, '--auto'], {
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true,
+          });
+          child.unref();
+        }
       }
     } catch (_) {}
     const t = setTimeout(() => {

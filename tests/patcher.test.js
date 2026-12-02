@@ -237,13 +237,33 @@ test('Running/locked client triggers two-stage safe staging without mutating liv
     assert.equal(asar.verifyAsar(r.stagedFile, { checkIntegrity: true }).ok, true);
     if (process.platform === 'win32') {
       assert.equal(fs.existsSync(r.swapScriptPath), true);
-      const script = fs.readFileSync(r.swapScriptPath, 'utf8');
-      assert.ok(script.includes('--prompt'), '换包脚本应支持 --prompt 桌面顶层确认框模式');
-      assert.ok(script.includes('taskkill /F /IM "Antigravity.exe"'), '换包脚本应自动清理后台残留 Antigravity 进程');
-      assert.equal(script.includes('/T /IM'), false, '换包脚本禁止使用 /T 以免误杀自身父树');
-      assert.ok(script.includes(':MOVE_LOOP') && script.includes('move /Y'), '换包脚本应包含重试替换逻辑');
-      assert.ok(script.includes('\r\n'), '换包脚本必须使用 Windows CRLF 换行');
-      assert.equal(/[^\x00-\x7f]/.test(script), false, '换包脚本字面行必须保持纯 ASCII 以防 cmd.exe 乱码');
+      assert.equal(fs.existsSync(r.swapPs1Path), true);
+      assert.equal(fs.existsSync(r.swapVbsPath), true);
+
+      const cmdScript = fs.readFileSync(r.swapScriptPath, 'utf8');
+      assert.ok(cmdScript.includes('--prompt'), '.cmd 入口应支持 --prompt 确认框模式');
+      assert.equal(cmdScript.includes('timeout /t'), false, '.cmd 入口严禁再使用会在 stdio:ignore 下报错闪退的 timeout /t');
+      assert.equal(cmdScript.includes('tasklist'), false, '.cmd 入口应委托给单进程 PowerShell，不应调用 tasklist');
+      assert.equal(cmdScript.includes('pause'), false, '.cmd 入口绝不允许阻塞在 pause');
+      assert.ok(cmdScript.includes('\r\n'), '.cmd 脚本必须使用 Windows CRLF 换行');
+      assert.equal(/[^\x00-\x7f]/.test(cmdScript), false, '.cmd 入口必须保持纯 ASCII 以防 cmd.exe 乱码');
+
+      const vbsScript = fs.readFileSync(r.swapVbsPath, 'utf8');
+      assert.ok(vbsScript.includes('WScript.Shell') && vbsScript.includes('sh.Run cmd, 0, False'), '.vbs 应以窗口样式 0 隐藏启动 PowerShell');
+      assert.ok(vbsScript.includes('\r\n'), '.vbs 脚本必须使用 Windows CRLF 换行');
+      assert.equal(/[^\x00-\x7f]/.test(vbsScript), false, '.vbs 脚本必须保持纯 ASCII');
+
+      const ps1Buf = fs.readFileSync(r.swapPs1Path);
+      assert.equal(ps1Buf[0], 0xef);
+      assert.equal(ps1Buf[1], 0xbb);
+      assert.equal(ps1Buf[2], 0xbf);
+      const ps1Script = ps1Buf.toString('utf8');
+      assert.ok(ps1Script.includes('Stop-Process'), '.ps1 脚本应关闭残留 Antigravity 进程');
+      assert.equal(ps1Script.includes('/T /IM'), false, '.ps1 脚本禁止使用 /T /IM 树杀');
+      assert.ok(ps1Script.includes('Start-Sleep'), '.ps1 脚本应使用纯内存 Start-Sleep 等锁');
+      assert.ok(ps1Script.includes('Move-Item'), '.ps1 脚本应执行原子替换');
+      assert.ok(ps1Script.includes('Start-Process'), '.ps1 脚本应重启 Antigravity');
+      assert.ok(ps1Script.includes('\r\n'), '.ps1 脚本必须使用 Windows CRLF 换行');
     }
 
     // swapLaunchMode: 'prompt' 在旧版/未注入环境下应写出 pending-swap.json 供批处理一步接力

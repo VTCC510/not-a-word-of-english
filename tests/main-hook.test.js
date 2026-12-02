@@ -1176,4 +1176,224 @@ test('wrapPluginProtocolHandler strips transfer-encoding/connection headers, ele
   assert.match(executed[0], /window\.__naweNav=1;/);
 });
 
+test('session-created skips registerPreloadScript for SSH remote partitions while wrapping plugin:// protocol handler', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nawe-ssh-session-'));
+  const framePreloadFile = path.join(tmpDir, 'nawe-frame-preload.js');
+  fs.writeFileSync(framePreloadFile, '// frame preload', 'utf8');
+
+  const appListeners = new Map();
+  const env = createMockElectron();
+  const realElectron = {
+    Menu: env.electron.Menu,
+    dialog: env.electron.dialog,
+    Tray: env.electron.Tray,
+    ipcMain: { handle() {} },
+    session: {
+      defaultSession: {
+        registerPreloadScript() {},
+        protocol: { handle() {} },
+      },
+    },
+    app: {
+      isReady: () => true,
+      whenReady: () => Promise.resolve(),
+      on(ev, fn) {
+        if (!appListeners.has(ev)) appListeners.set(ev, []);
+        appListeners.get(ev).push(fn);
+      },
+    },
+  };
+
+  installMainHook(realElectron, nativeDict, {
+    framePreloadPath: framePreloadFile,
+    sidecarPayloadSource: '/* [NAWE-PRELOAD-ENGINE-BEGIN] */window.__naweSsh=1;/* [NAWE-PRELOAD-ENGINE-END] */',
+  });
+
+  const onSessionCreated = (appListeners.get('session-created') || [])[0];
+  assert.ok(onSessionCreated);
+
+  try {
+    // 1) SSH 远程分区 (persist:ssh-<hostId> -> .../Partitions/ssh-<hostId>) 不得注册 session 级 preload
+    const sshPreloadCalls = [];
+    const sshProtoHandlers = new Map();
+    const sshSession = {
+      getStoragePath: () => 'C:\\Users\\demo\\AppData\\Roaming\\Antigravity\\Partitions\\ssh-abc123',
+      registerPreloadScript(opts) {
+        sshPreloadCalls.push(opts);
+      },
+      protocol: {
+        handle(scheme, fn) {
+          sshProtoHandlers.set(scheme, fn);
+        },
+      },
+    };
+    onSessionCreated(sshSession);
+    assert.equal(sshPreloadCalls.length, 0);
+
+    sshSession.protocol.handle('plugin', async () => {
+      return new Response('window.sidecar = {};', {
+        status: 200,
+        headers: { 'content-type': 'application/javascript' },
+      });
+    });
+    const sshRes = await sshProtoHandlers.get('plugin')({ url: 'plugin://swarm-board/preload.js' });
+    assert.match(await sshRes.text(), /window\.__naweSsh=1;/);
+
+    // 2) 非 SSH 持久分区照常注册 frame preload 并包装 plugin:// 协议
+    const normalPreloadCalls = [];
+    const normalSession = {
+      getStoragePath: () => 'C:\\Users\\demo\\AppData\\Roaming\\Antigravity\\Partitions\\custom-panel',
+      registerPreloadScript(opts) {
+        normalPreloadCalls.push(opts);
+      },
+      protocol: { handle() {} },
+    };
+    onSessionCreated(normalSession);
+    assert.equal(normalPreloadCalls.length, 1);
+    assert.equal(normalPreloadCalls[0].type, 'frame');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Antigravity 2.37.0 native SSH, device chooser, and WSL dialogs translate cleanly while preserving button counts', async () => {
+  const env = createMockElectron();
+  installMainHook(env.electron, nativeDict);
+
+  // 1) Stop SSH server
+  await env.electron.dialog.showMessageBox(
+    {},
+    {
+      type: 'warning',
+      buttons: ['Stop Server', 'Cancel'],
+      title: 'Stop SSH server',
+      message: 'Stop the Antigravity server on prod-box?',
+      detail: 'Agents running on this host will stop and its window will close. The server starts again the next time you connect.',
+    }
+  );
+  assert.equal(env.dialogCalls[0].opts.title, '停止 SSH 服务器');
+  assert.equal(env.dialogCalls[0].opts.message, '要停止 prod-box 上的 Antigravity 服务器吗？');
+  assert.match(env.dialogCalls[0].opts.detail, /此主机上正在运行的智能体将停止/);
+  assert.deepEqual(env.dialogCalls[0].opts.buttons, ['停止服务器', '取消']);
+
+  // 2) Restart SSH server
+  await env.electron.dialog.showMessageBox(
+    {},
+    {
+      type: 'question',
+      buttons: ['Restart', 'Later'],
+      title: 'Restart SSH server',
+      message: 'dev-host is running server 2.36.0; this app is 2.37.0. Restart the server now?',
+      detail: 'Any agent, task or terminal still running on it stops. The server starts again with this app\'s version.',
+    }
+  );
+  assert.equal(env.dialogCalls[1].opts.title, '重启 SSH 服务器');
+  assert.equal(env.dialogCalls[1].opts.message, 'dev-host 正在运行服务器 2.36.0，而当前客户端版本为 2.37.0。立即重启服务器？');
+  assert.match(env.dialogCalls[1].opts.detail, /智能体、任务或终端/);
+  assert.deepEqual(env.dialogCalls[1].opts.buttons, ['重启', '稍后']);
+
+  // 3) Microphone access
+  await env.electron.dialog.showMessageBox(
+    {},
+    {
+      type: 'question',
+      buttons: ['Allow', "Don't Allow"],
+      title: 'Microphone access',
+      message: 'Allow remote-dev to use your microphone?',
+      detail:
+        "The page in this window comes from remote-dev. If you allow it, that host can use this computer's microphone for voice whenever one of its windows is open. Antigravity asks again after you quit it.",
+    }
+  );
+  assert.equal(env.dialogCalls[2].opts.title, '麦克风访问权限');
+  assert.equal(env.dialogCalls[2].opts.message, '允许 remote-dev 使用你的麦克风吗？');
+  assert.match(env.dialogCalls[2].opts.detail, /本机麦克风进行语音输入/);
+  assert.deepEqual(env.dialogCalls[2].opts.buttons, ['允许', '不允许']);
+
+  // 4) Connect a device & WSL Windows filesystem warning
+  await env.electron.dialog.showMessageBox(
+    {},
+    {
+      title: 'Connect a device',
+      message: 'https://example.com wants to connect to a USB device',
+      buttons: ['USB Serial (1234:5678)', 'Cancel'],
+    }
+  );
+  assert.equal(env.dialogCalls[3].opts.title, '连接设备');
+  assert.equal(env.dialogCalls[3].opts.message, 'https://example.com 请求连接设备（USB device）');
+  assert.deepEqual(env.dialogCalls[3].opts.buttons, ['USB Serial (1234:5678)', '取消']);
+
+  await env.electron.dialog.showMessageBox({
+    message: 'Folder is on the Windows filesystem',
+    buttons: ['Continue', 'Cancel'],
+  });
+  assert.equal(env.dialogCalls[4].opts.message, '文件夹位于 Windows 文件系统中');
+  assert.deepEqual(env.dialogCalls[4].opts.buttons, ['继续', '取消']);
+});
+
+test('startPendingSwapWatcher prefers windowless wscript.exe with swapVbsPath on win32 when confirmed', async () => {
+  if (process.platform !== 'win32') return;
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const childProcess = require('node:child_process');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nawe-vbs-watcher-'));
+  const origSpawn = childProcess.spawn;
+  const spawnCalls = [];
+  childProcess.spawn = function mockSpawn(cmd, args, opts) {
+    spawnCalls.push({ cmd, args, opts });
+    return { unref() {} };
+  };
+
+  try {
+    const stagedFile = path.join(tmpDir, 'app.asar.staged');
+    const swapScriptPath = path.join(tmpDir, 'apply-nawe-swap.cmd');
+    const swapVbsPath = path.join(tmpDir, 'apply-nawe-swap.vbs');
+    const pendingSwapPath = path.join(tmpDir, 'pending-swap.json');
+    fs.writeFileSync(stagedFile, 'mock-asar', 'utf8');
+    fs.writeFileSync(swapScriptPath, '@echo off\r\n', 'utf8');
+    fs.writeFileSync(swapVbsPath, 'Option Explicit\r\n', 'utf8');
+    fs.writeFileSync(
+      pendingSwapPath,
+      JSON.stringify({
+        id: 'swap-vbs-1',
+        mode: 'prompt',
+        patchVersion: '2.1.0',
+        actionLabel: '汉化补丁替换',
+        stagedFile,
+        swapScriptPath,
+        swapVbsPath,
+        createdAt: new Date().toISOString(),
+      }),
+      'utf8'
+    );
+
+    const env = createMockElectron();
+    env.electron.app = {
+      whenReady: () => Promise.resolve(),
+      exit() {},
+    };
+    const hookRes = installMainHook(env.electron, nativeDict, {
+      pendingSwapPath,
+      pollIntervalMs: 60000,
+    });
+    await hookRes.swapWatcher.checkOnce();
+    hookRes.swapWatcher.stop();
+
+    assert.equal(spawnCalls.length, 1);
+    assert.equal(spawnCalls[0].cmd, 'wscript.exe');
+    assert.deepEqual(spawnCalls[0].args, ['//B', '//NoLogo', swapVbsPath]);
+    assert.equal(spawnCalls[0].opts.windowsHide, true);
+  } finally {
+    childProcess.spawn = origSpawn;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+
+
 

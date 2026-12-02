@@ -255,7 +255,12 @@
     "Fork in Current Folder": "在当前文件夹中派生",
     "Fork in New Git Worktree": "在新 Git 工作树中派生",
     "Hide from Sidebar": "从侧边栏隐藏",
-    "Open in Remote": "在远程环境中打开"
+    "Open in Remote": "在远程环境中打开",
+    "Terminals": "终端列表",
+    "Kill Terminal": "关闭终端",
+    "Rename Terminal": "重命名终端",
+    "Split Terminal": "拆分终端",
+    "New Terminal": "新建终端"
   },
   "menuPatterns": [
     {
@@ -363,7 +368,27 @@
       "Delete": "删除",
       "Continue": "继续",
       "Confirm": "确认",
-      "Overwrite": "覆盖"
+      "Overwrite": "覆盖",
+      "Choose an SSH config file": "选择 SSH 配置文件",
+      "Choose another SSH config file": "选择其他 SSH 配置文件",
+      "Choose Another File…": "选择其他文件…",
+      "Choose Another File...": "选择其他文件...",
+      "SSH connection failed": "SSH 连接失败",
+      "Could not restart the SSH server": "无法重启 SSH 服务器",
+      "Stop SSH server": "停止 SSH 服务器",
+      "Stop Server": "停止服务器",
+      "Restart SSH server": "重启 SSH 服务器",
+      "Restart": "重启",
+      "Take Over": "接管",
+      "Shared home directory": "共享主目录",
+      "Microphone access": "麦克风访问权限",
+      "Don't Allow": "不允许",
+      "Sign in": "登录",
+      "Sign In": "登录",
+      "Connect a device": "连接设备",
+      "Folder is on the Windows filesystem": "文件夹位于 Windows 文件系统中",
+      "Agents running on this host will stop and its window will close. The server starts again the next time you connect.": "此主机上正在运行的智能体将停止且对应窗口会关闭。下次连接时服务器将重新启动。",
+      "Reconnect first, then stop its server.": "请先重新连接，再停止其服务器。"
     },
     "patterns": [
       {
@@ -375,6 +400,76 @@
         "pattern": "^Setting up WSL:\\s*(.+)$",
         "flags": "",
         "replacement": "正在配置 WSL 环境：$1"
+      },
+      {
+        "pattern": "^(.+?)\\s+can't be the SSH config file$",
+        "flags": "",
+        "replacement": "$1 无法作为 SSH 配置文件"
+      },
+      {
+        "pattern": "^(.+?)\\s+still runs Antigravity server\\s+(.+?)\\.$",
+        "flags": "",
+        "replacement": "$1 仍在运行 Antigravity 服务器 $2。"
+      },
+      {
+        "pattern": "^Stop the Antigravity server on\\s+(.+?)\\?$",
+        "flags": "",
+        "replacement": "要停止 $1 上的 Antigravity 服务器吗？"
+      },
+      {
+        "pattern": "^Not connected to\\s+(.+)$",
+        "flags": "",
+        "replacement": "尚未连接到 $1"
+      },
+      {
+        "pattern": "^Allow\\s+(.+?)\\s+to use your microphone\\?$",
+        "flags": "",
+        "replacement": "允许 $1 使用你的麦克风吗？"
+      },
+      {
+        "pattern": "^The page in this window comes from\\s+(.+?)\\.\\s+If you allow it,\\s+that host can use this computer's microphone for voice whenever one of its windows is open\\.\\s+Antigravity asks again after you quit it\\.$",
+        "flags": "",
+        "replacement": "此窗口中的页面来自 $1。若允许，只要其任一窗口处于打开状态，该主机即可使用本机麦克风进行语音输入。退出 Antigravity 后将再次询问。"
+      },
+      {
+        "pattern": "^Sign in to your organization for\\s+(.+?)\\?$",
+        "flags": "",
+        "replacement": "要为 $1 登录你的组织账号吗？"
+      },
+      {
+        "pattern": "^Finish this sign-in on\\s+(.+?)\\?$",
+        "flags": "",
+        "replacement": "要在 $1 上完成此次登录吗？"
+      },
+      {
+        "pattern": "^(.+?)\\s+is running server\\s+(.+?);\\s+this app is\\s+(.+?)\\.\\s+Restart the server now\\?$",
+        "flags": "",
+        "replacement": "$1 正在运行服务器 $2，而当前客户端版本为 $3。立即重启服务器？"
+      },
+      {
+        "pattern": "^Any\\s+(?:agent or task|agent, task or terminal)\\s+still running on it stops\\.\\s+The server starts again with this app's version\\.$",
+        "flags": "",
+        "replacement": "其上仍在运行的所有智能体、任务或终端都将停止，随后服务器将以当前客户端版本重新启动。"
+      },
+      {
+        "pattern": "^This window's Antigravity server runs on\\s+(.+?),\\s+another machine that shares your home directory\\.$",
+        "flags": "",
+        "replacement": "此窗口的 Antigravity 服务器运行在 $1（另一台共享你主目录的机器）上。"
+      },
+      {
+        "pattern": "^Your Antigravity server runs on\\s+(.+?),\\s+another machine that shares your home directory\\.$",
+        "flags": "",
+        "replacement": "你的 Antigravity 服务器运行在 $1（另一台共享你主目录的机器）上。"
+      },
+      {
+        "pattern": "^(.+?),\\s+another machine that shares your home directory,\\s+started your Antigravity server\\.$",
+        "flags": "",
+        "replacement": "共享你主目录的另一台机器 $1 启动了你的 Antigravity 服务器。"
+      },
+      {
+        "pattern": "^(.+?)\\s+wants to connect to a\\s+(.+)$",
+        "flags": "",
+        "replacement": "$1 请求连接设备（$2）"
       }
     ]
   }

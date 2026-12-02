@@ -14,6 +14,20 @@
 
 ---
 
+## v2.1.0 (2026-12-02)
+
+- **适配版本**：Google Antigravity `2.37.0`
+- **涉及文件**：`src/main-hook.js`、`tools/patcher.js`、`dict/{native-menu,ui-static,ui-patterns}.json`、`tests/{patcher,main-hook,dom-engine}.test.js`、`package.json`、`README.md`、`CHANGELOG.md`、`AGENTS.md`
+- **核心改动**：
+  1. **修复 Windows 热换包终端反复弹出且失败的严重 Bug**：重构 `tools/patcher.js` 的 Windows 换包脚本为单进程纯内存 PowerShell（`apply-nawe-swap.ps1`）+ GUI 无窗启动器（`wscript.exe //B //NoLogo apply-nawe-swap.vbs`）+ 纯 ASCII 兼容入口（`apply-nawe-swap.cmd`），同步更新 `src/main-hook.js` 优先无窗拉起 `.vbs`。彻底消除 `timeout /t` 在 `stdio: 'ignore'` 下失败退出导致 `tasklist` 无间断重试与 Win11 Windows Terminal 接管弹窗闪烁的问题。
+  2. **SSH 远程分区 Session 兼容性加固**：`src/main-hook.js` 在 `session-created` 事件中新增 `isSshRemoteSession` 判断，对 `persist:ssh-*`（`Partitions/ssh-*`）远程分区仅包装 `ses.protocol.handle('plugin')` 以支持远程侧边面板汉化，跳过 `registerPreloadScript`，避免与 `2.37.0` 中 `dist/remote/remoteWindowSecurity.js` 的 `removeSessionPreloads(ses)` 安全校验冲突。
+  3. **原生层 `2.37.0` 新增弹窗全覆盖**：在 `dict/native-menu.json` 中补全 `remoteManager.js`（SSH 配置文件选择、服务启停、重连/接管提示、共享主目录、麦克风授权、组织登录确认）、`deviceChooser.js`（WebHID/USB/Serial 设备选择）、`ipcHandlers.js`（WSL Windows 文件系统路径警告）以及终端右键菜单词条。
+  4. **渲染层漏译与实机截图补全**：在 `dict/ui-static.json` 与 `dict/ui-patterns.json` 中补全 `Baseline model quota reached`、`Loading plugin...`（含 1~6 点号及省略号动态动画）、`Higher limits on AI Ultra`、`Upgrade to AI Ultra`、`Terminals`、`Kill Terminal`、`Toggle sidebar` 等文案与分桶模板，保持 `Google AI Pro` 专有名词原样。
+  5. **自动化回归与文档同步**：新增/更新 Windows 无窗换包脚本、SSH 分区 `session-created`、2.37.0 原生弹窗与渲染层用例；更新 `package.json` 至 `2.1.0` 并同步 `README.md`、`AGENTS.md`。
+- **验证结果**：`node cli.js check` 通过、`npm test` 全部通过（63/63）、PowerShell AST 语法校验通过、本机 `2.37.0` 实装与 `node cli.js verify` 校验通过。
+
+---
+
 ## v2.0.0 (2026-12-02)
 
 - **适配版本**：Google Antigravity `2.36.x`

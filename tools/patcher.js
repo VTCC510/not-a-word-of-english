@@ -25,6 +25,8 @@ const MANIFEST_NAME = 'manifest.json';
 const META_ENTRY_PATH = '.nawe-meta.json';
 const STAGED_ASAR_NAME = 'app.asar.staged';
 const SWAP_SCRIPT_NAME = 'apply-nawe-swap.cmd';
+const SWAP_PS1_NAME = 'apply-nawe-swap.ps1';
+const SWAP_VBS_NAME = 'apply-nawe-swap.vbs';
 const PENDING_SWAP_NAME = 'pending-swap.json';
 
 const THIRD_PARTY_MARKERS = [
@@ -485,10 +487,42 @@ function hasInAppSwapWatcher(asarPath) {
   }
 }
 
+function escapePsSingleQuoted(str) {
+  return String(str || '').replace(/'/g, "''");
+}
+
+function resolveSwapHelperPaths(backupDir) {
+  return {
+    swapScriptPath: path.join(backupDir, SWAP_SCRIPT_NAME),
+    swapPs1Path: path.join(backupDir, SWAP_PS1_NAME),
+    swapVbsPath: path.join(backupDir, SWAP_VBS_NAME),
+  };
+}
+
+function spawnWindowsSwapHelper(swapScriptPath, swapVbsPath) {
+  if (swapVbsPath && fs.existsSync(swapVbsPath)) {
+    const child = spawn('wscript.exe', ['//B', '//NoLogo', swapVbsPath], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.unref();
+    return child;
+  }
+  const child = spawn('cmd.exe', ['/c', swapScriptPath, '--auto'], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  child.unref();
+  return child;
+}
+
 /**
- * 在 Windows 上生成透明、可审计的独立脱离换包脚本。
- * 无论通过应用内提示触发、启动批处理触发还是直接双击，都会自动平滑退出并清理后台驻留
- * Antigravity 进程（不使用 /T 以免误伤自身），等待锁释放后原子替换并重新启动。
+ * 在 Windows 上生成透明、可审计的独立脱离换包脚本集群：
+ * 1. apply-nawe-swap.ps1：单进程纯内存执行关闭、等锁、原子替换、重启与清理（零外部控制台子进程）。
+ * 2. apply-nawe-swap.cmd：纯 ASCII 启动入口（兼容旧版或手动调用）。
+ * 3. apply-nawe-swap.vbs：GUI 子系统无窗启动器（彻底避免 Win11 Windows Terminal 闪烁弹窗）。
  */
 function createWindowsSwapScript({
   scriptPath,
@@ -500,100 +534,176 @@ function createWindowsSwapScript({
   pendingSwapPath = null,
   autoRestart = true,
 }) {
-  const esc = (s) => String(s).replace(/"/g, '');
-  const promptB64 = encodePowerShellScript([
-    '$ws = New-Object -ComObject WScript.Shell',
-    `$msg = 'not-a-word-of-english 补丁包已通过 SHA-256 安全校验，准备执行${actionLabel}。' + [Environment]::NewLine + [Environment]::NewLine + '点击【确定】将自动关闭所有前后台 Antigravity 进程、完成替换并立即重启客户端（全程约 3 秒）。' + [Environment]::NewLine + '如需稍后操作，请点击【取消】。'`,
-    `$title = 'Antigravity 汉化助手 (${actionLabel})'`,
-    '$r = $ws.Popup($msg, 0, $title, 0x41041)',
-    'if ($r -eq 1) { exit 0 } else { exit 1 }',
-  ]);
-  const errorB64 = encodePowerShellScript([
-    '$ws = New-Object -ComObject WScript.Shell',
-    `$msg = '${actionLabel}未能完成，已确保 Antigravity 原文件未被破坏。请关闭所有相关窗口后重新运行汉化命令或双击启动脚本重试。'`,
-    `$title = 'Antigravity 汉化助手 - 操作未完成'`,
-    '$ws.Popup($msg, 0, $title, 0x41030) | Out-Null',
-  ]);
+  const backupDir = path.dirname(scriptPath);
+  const ps1Path = path.join(backupDir, SWAP_PS1_NAME);
+  const vbsPath = path.join(backupDir, SWAP_VBS_NAME);
+  const errorLogPath = path.join(backupDir, 'last-swap-error.log');
+  const labelText = String(actionLabel || '汉化补丁替换');
 
-  const lines = [
-    '@echo off',
-    'chcp 65001 >nul',
-    'setlocal EnableExtensions',
-    'if /I not "%~1"=="--prompt" goto DO_SWAP',
-    'rem Prompt dialog (WScript.Shell.Popup 0x41041)',
-    `powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ${promptB64}`,
-    'if %ERRORLEVEL% NEQ 0 exit /b 0',
+  const ps1Lines = [
+    'param(',
+    '  [switch]$Prompt,',
+    '  [switch]$Auto',
+    ')',
+    "$ErrorActionPreference = 'Stop'",
+    `$staged = '${escapePsSingleQuoted(stagedFile)}'`,
+    `$target = '${escapePsSingleQuoted(targetAsar)}'`,
+    `$backup = '${escapePsSingleQuoted(backupFile || '')}'`,
+    `$exePath = '${escapePsSingleQuoted(exePath || '')}'`,
+    `$pendingPath = '${escapePsSingleQuoted(pendingSwapPath || '')}'`,
+    `$actionLabel = '${escapePsSingleQuoted(labelText)}'`,
+    `$cmdPath = '${escapePsSingleQuoted(scriptPath)}'`,
+    `$ps1Path = '${escapePsSingleQuoted(ps1Path)}'`,
+    `$vbsPath = '${escapePsSingleQuoted(vbsPath)}'`,
+    `$errorLog = '${escapePsSingleQuoted(errorLogPath)}'`,
+    `$autoRestart = ${autoRestart ? '$true' : '$false'}`,
     '',
-    ':DO_SWAP',
-    'echo [not-a-word-of-english] Preparing to apply update...',
+    'function Show-ErrorPopup([string]$text) {',
+    '  try {',
+    '    $ws = New-Object -ComObject WScript.Shell',
+    "    $title = 'Antigravity 汉化助手 - 操作未完成'",
+    '    $null = $ws.Popup($text, 0, $title, 0x41030)',
+    '  } catch {}',
+    '}',
+    '',
+    'function Write-SwapError([string]$reason) {',
+    '  try {',
+    '    $line = ("[{0}] {1}" -f (Get-Date -Format "s"), $reason)',
+    '    [System.IO.File]::WriteAllText($errorLog, $line + "`r`n", [System.Text.UTF8Encoding]::new($true))',
+    '  } catch {}',
+    '}',
+    '',
+    'if ($Prompt) {',
+    '  $ws = New-Object -ComObject WScript.Shell',
+    '  $nl = [Environment]::NewLine',
+    '  $msg = "not-a-word-of-english 补丁包已通过 SHA-256 安全校验，准备执行${actionLabel}。$nl$nl点击【确定】将自动关闭所有前后台 Antigravity 进程、完成替换并立即重启客户端（全程约 3 秒）。$nl如需稍后操作，请点击【取消】。"',
+    '  $title = "Antigravity 汉化助手 (${actionLabel})"',
+    '  $r = $ws.Popup($msg, 0, $title, 0x41041)',
+    '  if ($r -ne 1) { exit 0 }',
+    '}',
+    '',
+    'if ($pendingPath -and (Test-Path -LiteralPath $pendingPath)) {',
+    '  try { Remove-Item -LiteralPath $pendingPath -Force -ErrorAction SilentlyContinue } catch {}',
+    '}',
+    '',
+    'Start-Sleep -Milliseconds 600',
+    '',
+    "$procs = @(Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue)",
+    'foreach ($p in $procs) {',
+    '  try { $null = $p.CloseMainWindow() } catch {}',
+    '}',
+    'Start-Sleep -Milliseconds 800',
+    "$procs = @(Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue)",
+    'foreach ($p in $procs) {',
+    '  try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch {}',
+    '}',
+    '',
+    '$ready = $false',
+    'for ($i = 0; $i -lt 50; $i++) {',
+    "  $alive = @(Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue)",
+    '  if ($alive.Count -eq 0) {',
+    '    if (-not (Test-Path -LiteralPath $target)) {',
+    '      $ready = $true',
+    '      break',
+    '    }',
+    '    $fs = $null',
+    '    try {',
+    '      $fs = [System.IO.File]::Open($target, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)',
+    '      $fs.Close()',
+    '      $ready = $true',
+    '      break',
+    '    } catch {',
+    '      if ($fs) { try { $fs.Dispose() } catch {} }',
+    '    }',
+    '  } else {',
+    '    foreach ($p in $alive) {',
+    '      try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch {}',
+    '    }',
+    '  }',
+    '  Start-Sleep -Milliseconds 500',
+    '}',
+    '',
+    'if (-not $ready) {',
+    '  $msg = "${actionLabel}未能完成：部分 Antigravity 进程未退出或文件仍被占用。已确保原文件未被破坏，请关闭所有相关窗口后重试。"',
+    '  Write-SwapError $msg',
+    '  Show-ErrorPopup $msg',
+    '  exit 1',
+    '}',
+    '',
+    'if (-not (Test-Path -LiteralPath $staged)) {',
+    '  $msg = "${actionLabel}未能完成：未找到已校验的待替换包（app.asar.staged）。"',
+    '  Write-SwapError $msg',
+    '  Show-ErrorPopup $msg',
+    '  exit 1',
+    '}',
+    '',
+    '$moved = $false',
+    '$lastErr = ""',
+    'for ($j = 0; $j -lt 20; $j++) {',
+    '  try {',
+    '    Move-Item -LiteralPath $staged -Destination $target -Force -ErrorAction Stop',
+    '    $moved = $true',
+    '    break',
+    '  } catch {',
+    '    $lastErr = $_.Exception.Message',
+    '    if ((-not (Test-Path -LiteralPath $target)) -and $backup -and (Test-Path -LiteralPath $backup)) {',
+    '      try { Copy-Item -LiteralPath $backup -Destination $target -Force -ErrorAction SilentlyContinue } catch {}',
+    '    }',
+    '    Start-Sleep -Milliseconds 500',
+    '  }',
+    '}',
+    '',
+    'if (-not $moved) {',
+    '  if ((-not (Test-Path -LiteralPath $target)) -and $backup -and (Test-Path -LiteralPath $backup)) {',
+    '    try { Copy-Item -LiteralPath $backup -Destination $target -Force -ErrorAction SilentlyContinue } catch {}',
+    '  }',
+    '  $msg = "${actionLabel}未能完成（$lastErr），已确保 Antigravity 原文件未被破坏。请关闭所有相关窗口后重试。"',
+    '  Write-SwapError $msg',
+    '  Show-ErrorPopup $msg',
+    '  exit 1',
+    '}',
+    '',
+    'try { if (Test-Path -LiteralPath $errorLog) { Remove-Item -LiteralPath $errorLog -Force -ErrorAction SilentlyContinue } } catch {}',
+    '',
+    'if ($autoRestart -and $exePath -and (Test-Path -LiteralPath $exePath)) {',
+    '  try { Start-Process -FilePath $exePath } catch {}',
+    '}',
+    '',
+    'foreach ($tmp in @($cmdPath, $vbsPath, $ps1Path)) {',
+    '  if ($tmp -and (Test-Path -LiteralPath $tmp)) {',
+    '    try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch {}',
+    '  }',
+    '}',
+    'exit 0',
   ];
 
-  if (pendingSwapPath) {
-    lines.push(`if exist "${esc(pendingSwapPath)}" del /F /Q "${esc(pendingSwapPath)}" >nul 2>&1`);
-  }
-
-  lines.push(
-    'timeout /t 1 /nobreak >nul',
-    'taskkill /IM "Antigravity.exe" >nul 2>&1',
-    'timeout /t 1 /nobreak >nul',
-    'tasklist /FI "IMAGENAME eq Antigravity.exe" /FO CSV /NH 2>nul | find /I "Antigravity.exe" >nul',
-    'if %ERRORLEVEL%==0 (',
-    '  echo [not-a-word-of-english] Closing background Antigravity processes...',
-    '  taskkill /F /IM "Antigravity.exe" >nul 2>&1',
-    ')',
-    'set /a RETRIES=0',
-    ':WAIT_LOOP',
-    'tasklist /FI "IMAGENAME eq Antigravity.exe" /FO CSV /NH 2>nul | find /I "Antigravity.exe" >nul',
-    'if %ERRORLEVEL% NEQ 0 goto WAIT_DONE',
-    'set /a RETRIES+=1',
-    'if %RETRIES% GEQ 20 goto WAIT_TIMEOUT',
-    'timeout /t 1 /nobreak >nul',
-    'goto WAIT_LOOP',
-    '',
-    ':WAIT_TIMEOUT',
-    'echo [ERROR] Some Antigravity processes did not exit. Swap cancelled safely.',
-    'goto SWAP_FAIL',
-    '',
-    ':WAIT_DONE',
-    'timeout /t 1 /nobreak >nul',
-    `if exist "${esc(stagedFile)}" goto DO_MOVE`,
-    'echo [ERROR] Staged package not found. Operation aborted.',
-    'goto SWAP_FAIL',
-    '',
-    ':DO_MOVE',
-    'set /a MOVE_TRIES=0',
-    ':MOVE_LOOP',
-    `move /Y "${esc(stagedFile)}" "${esc(targetAsar)}" >nul 2>&1`,
-    'if %ERRORLEVEL%==0 goto MOVE_OK',
-    'set /a MOVE_TRIES+=1',
-    'if %MOVE_TRIES% GEQ 15 goto MOVE_FAIL',
-    'timeout /t 1 /nobreak >nul',
-    'goto MOVE_LOOP',
-    '',
-    ':MOVE_FAIL',
-    'echo [ERROR] Failed to replace app.asar. Verifying original backup...',
-    `if not exist "${esc(targetAsar)}" copy /Y "${esc(backupFile)}" "${esc(targetAsar)}" >nul`,
-    'goto SWAP_FAIL',
-    '',
-    ':SWAP_FAIL',
+  const cmdLines = [
+    '@echo off',
+    'setlocal EnableExtensions',
+    `set "PS1=%~dp0${SWAP_PS1_NAME}"`,
     'if /I "%~1"=="--prompt" (',
-    `  powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ${errorB64}`,
-    '  exit /b 1',
+    '  powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%PS1%" -Prompt',
+    ') else (',
+    '  powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%PS1%" -Auto',
     ')',
-    'pause',
-    'exit /b 1',
-    '',
-    ':MOVE_OK',
-    'echo [not-a-word-of-english] Swap completed safely! Relaunching Antigravity...'
-  );
+    'set "RC=%ERRORLEVEL%"',
+    'endlocal & exit /b %RC%',
+  ];
 
-  if (autoRestart && exePath) {
-    lines.push(`start "" "${esc(exePath)}"`);
-  }
-  lines.push('endlocal');
-  lines.push('del "%~f0" >nul 2>&1');
+  const vbsLines = [
+    'Option Explicit',
+    'Dim fso, sh, dir, ps1, cmd',
+    'Set fso = CreateObject("Scripting.FileSystemObject")',
+    'Set sh = CreateObject("WScript.Shell")',
+    'dir = fso.GetParentFolderName(WScript.ScriptFullName)',
+    `ps1 = fso.BuildPath(dir, "${SWAP_PS1_NAME}")`,
+    'cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & ps1 & """ -Auto"',
+    'sh.Run cmd, 0, False',
+  ];
 
-  fs.writeFileSync(scriptPath, lines.join('\r\n') + '\r\n', 'utf8');
+  fs.writeFileSync(ps1Path, '\uFEFF' + ps1Lines.join('\r\n') + '\r\n', 'utf8');
+  fs.writeFileSync(scriptPath, cmdLines.join('\r\n') + '\r\n', 'utf8');
+  fs.writeFileSync(vbsPath, vbsLines.join('\r\n') + '\r\n', 'utf8');
   return scriptPath;
 }
 
@@ -658,7 +768,7 @@ function commitAsarSwap(installInfo, stagedFile, {
   }
 
   // 软件正在运行（文件锁定）：保留 staged 文件并生成脱离换包脚本 + 写入应用内信号文件
-  const swapScriptPath = path.join(installInfo.backupDir, SWAP_SCRIPT_NAME);
+  const { swapScriptPath, swapPs1Path, swapVbsPath } = resolveSwapHelperPaths(installInfo.backupDir);
   const pendingSwapPath = path.join(installInfo.backupDir, PENDING_SWAP_NAME);
   let deliveryMethod = effectiveLaunchMode === 'none' ? 'staged-only' : 'bat-one-step';
   let helperLaunched = false;
@@ -684,6 +794,8 @@ function commitAsarSwap(installInfo, stagedFile, {
       actionLabel,
       stagedFile,
       swapScriptPath: process.platform === 'win32' ? swapScriptPath : null,
+      swapPs1Path: process.platform === 'win32' ? swapPs1Path : null,
+      swapVbsPath: process.platform === 'win32' ? swapVbsPath : null,
       targetAsar: installInfo.asarPath,
       backupFile,
       exePath: installInfo.exePath,
@@ -694,12 +806,7 @@ function commitAsarSwap(installInfo, stagedFile, {
       deliveryMethod = 'in-app-dialog';
       helperLaunched = true;
     } else if (allowExternalSpawn && process.platform === 'win32') {
-      const child = spawn('cmd.exe', ['/c', 'start', '""', '/min', swapScriptPath, '--auto'], {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-      });
-      child.unref();
+      spawnWindowsSwapHelper(swapScriptPath, swapVbsPath);
       deliveryMethod = 'external-auto';
       helperLaunched = true;
     } else {
@@ -714,6 +821,8 @@ function commitAsarSwap(installInfo, stagedFile, {
     stagedFile,
     pendingSwapPath,
     swapScriptPath: process.platform === 'win32' ? swapScriptPath : null,
+    swapPs1Path: process.platform === 'win32' ? swapPs1Path : null,
+    swapVbsPath: process.platform === 'win32' ? swapVbsPath : null,
     swapLaunchMode: effectiveLaunchMode,
     deliveryMethod,
     helperLaunched,
@@ -725,7 +834,7 @@ function commitAsarSwap(installInfo, stagedFile, {
  */
 function applyPatch(installInfo, modifications, options = {}) {
   const {
-    patchVersion = '2.0.0',
+    patchVersion = '2.1.0',
     dryRun = false,
     strictClean = false,
     resetClean = false,
@@ -901,7 +1010,7 @@ function consumePendingSwapFromBat(customPath) {
   const manifest = readManifest(install.manifestPath);
   const backupFile = info.backupFile || (manifest && manifest.originalBackupFile) || null;
   const actionLabel = info.actionLabel || '汉化补丁替换';
-  const swapScriptPath = path.join(install.backupDir, SWAP_SCRIPT_NAME);
+  const { swapScriptPath, swapPs1Path, swapVbsPath } = resolveSwapHelperPaths(install.backupDir);
 
   const running = isAntigravityRunning() === true || isFileLocked(install.asarPath);
   if (!running) {
@@ -910,9 +1019,11 @@ function consumePendingSwapFromBat(customPath) {
       actionLabel,
       swapLaunchMode: 'none',
     });
-    try {
-      if (fs.existsSync(swapScriptPath)) fs.unlinkSync(swapScriptPath);
-    } catch (_) {}
+    for (const f of [swapScriptPath, swapPs1Path, swapVbsPath]) {
+      try {
+        if (fs.existsSync(f)) fs.unlinkSync(f);
+      } catch (_) {}
+    }
     if (swapRes.applied && info.exePath && fs.existsSync(info.exePath)) {
       const child = spawn(info.exePath, [], {
         detached: true,
@@ -934,12 +1045,7 @@ function consumePendingSwapFromBat(customPath) {
       pendingSwapPath,
       autoRestart: true,
     });
-    const child = spawn('cmd.exe', ['/c', 'start', '""', '/min', swapScriptPath, '--auto'], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    child.unref();
+    spawnWindowsSwapHelper(swapScriptPath, swapVbsPath);
   }
 
   return { consumed: true, immediate: false, info };
@@ -1099,6 +1205,8 @@ module.exports = {
   META_ENTRY_PATH,
   STAGED_ASAR_NAME,
   SWAP_SCRIPT_NAME,
+  SWAP_PS1_NAME,
+  SWAP_VBS_NAME,
   PENDING_SWAP_NAME,
   compareSemver,
   hasInAppSwapWatcher,

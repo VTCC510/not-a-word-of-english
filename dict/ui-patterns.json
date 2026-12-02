@@ -3631,6 +3631,32 @@
         "gif",
         "ready"
       ]
+    },
+    {
+      "pattern": "^Loading\\s+plugin(\\.{1,6}|…)?$",
+      "flags": "i",
+      "replacement": "正在加载插件$1",
+      "keywords": [
+        "loading",
+        "plugin"
+      ]
+    },
+    {
+      "pattern": "^Higher\\s+limits\\s+on\\s+(Google\\s+AI\\s+(?:Ultra|Pro)|AI\\s+(?:Ultra|Pro)|Pro|Ultra|Max|Team|Enterprise)$",
+      "flags": "i",
+      "replacement": "升级 $1 可享更高限额",
+      "keywords": [
+        "higher",
+        "limits"
+      ]
+    },
+    {
+      "pattern": "^Upgrade\\s+to\\s+(Google\\s+AI\\s+(?:Ultra|Pro)|AI\\s+(?:Ultra|Pro))$",
+      "flags": "i",
+      "replacement": "升级至 $1",
+      "keywords": [
+        "upgrade"
+      ]
     }
   ]
 }

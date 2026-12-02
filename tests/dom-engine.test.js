@@ -2154,6 +2154,32 @@ test('Subframe cross-world idempotency guard prevents double installation across
   assert.equal(t.translateText("That link isn't allowed here.").translated, '此处不允许打开该链接。');
 });
 
+test('Antigravity 2.37.0 quota banner, plugin loading, and AI Ultra upgrade prompts translate cleanly in zh and bilingual modes', () => {
+  const tZh = createDomTranslator(bundle);
+  assert.equal(tZh.translateText('Baseline model quota reached').translated, '已达模型基础配额上限');
+  assert.equal(tZh.translateText('Loading plugin...').translated, '正在加载插件...');
+  assert.equal(tZh.translateText('Loading plugin…').translated, '正在加载插件...');
+  assert.equal(tZh.translateText('Loading plugin.').translated, '正在加载插件。');
+  assert.equal(tZh.translateText('Loading plugin......').translated, '正在加载插件......');
+  assert.equal(tZh.translateText('Higher limits on AI Ultra').translated, '升级 AI Ultra 可享更高限额');
+  assert.equal(tZh.translateText('Upgrade to AI Ultra').translated, '升级至 AI Ultra');
+  assert.equal(tZh.translateText('Terminals').translated, '终端列表');
+  assert.equal(tZh.translateText('Kill Terminal').translated, '关闭终端');
+  assert.equal(tZh.translateText('Toggle sidebar').translated, '切换侧边栏');
+  assert.equal(tZh.translateText('Google AI Pro').changed, false);
+
+  const tBi = createDomTranslator(bundle);
+  assert.equal(
+    tBi.translateText('Baseline model quota reached', { bilingualAll: true }).translated,
+    '已达模型基础配额上限 (Baseline model quota reached)'
+  );
+  assert.equal(
+    tBi.translateText('Upgrade to AI Ultra', { bilingualAll: true }).translated,
+    '升级至 AI Ultra (Upgrade to AI Ultra)'
+  );
+});
+
+
 
 
 
