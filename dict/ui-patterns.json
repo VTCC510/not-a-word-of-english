@@ -6,6 +6,226 @@
   "patterns": [
     {
       "keywords": [
+        "requesting",
+        "permission",
+        "run"
+      ],
+      "pattern": "^Requesting\\s+permission\\s+to\\s+run\\s+([\\s\\S]+)$",
+      "flags": "i",
+      "replacement": "请求授权执行命令：$1"
+    },
+    {
+      "keywords": [
+        "requesting",
+        "permission"
+      ],
+      "pattern": "^Requesting\\s+permission\\s+to\\s+([\\s\\S]+)$",
+      "flags": "i",
+      "replacement": "请求权限授权：$1"
+    },
+    {
+      "keywords": [
+        "yes",
+        "always",
+        "allow",
+        "conversation"
+      ],
+      "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+'([\\s\\S]+)'\\s+(?:in|for)\\s+this\\s+conversation$",
+      "flags": "i",
+      "replacement": "是，且在本次对话中始终允许：'$1'"
+    },
+    {
+      "keywords": [
+        "yes",
+        "always",
+        "allow"
+      ],
+      "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+'([\\s\\S]+)'\\s+(?:in|for)\\s+this\\s+(workspace|project)$",
+      "flags": "i",
+      "replacement": "是，且在当前项目中始终允许：'$1'"
+    },
+    {
+      "keywords": [
+        "yes",
+        "always",
+        "allow",
+        "session"
+      ],
+      "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+'([\\s\\S]+)'\\s+(?:in|for)\\s+this\\s+session$",
+      "flags": "i",
+      "replacement": "是，且在当前会话中始终允许：'$1'"
+    },
+    {
+      "keywords": [
+        "yes",
+        "always",
+        "allow"
+      ],
+      "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+'([\\s\\S]+)'$",
+      "flags": "i",
+      "replacement": "是，并始终允许：'$1'"
+    },
+    {
+      "keywords": [
+        "yes",
+        "always",
+        "allow",
+        "conversation"
+      ],
+      "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+([\\s\\S]+)\\s+(?:in|for)\\s+this\\s+conversation$",
+      "flags": "i",
+      "replacement": "是，且在本次对话中始终允许：$1"
+    },
+    {
+      "keywords": [
+        "yes",
+        "always",
+        "allow"
+      ],
+      "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+([\\s\\S]+)\\s+(?:in|for)\\s+this\\s+(workspace|project)$",
+      "flags": "i",
+      "replacement": "是，且在当前项目中始终允许：$1"
+    },
+    {
+      "keywords": [
+        "yes",
+        "always",
+        "allow",
+        "session"
+      ],
+      "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+([\\s\\S]+)\\s+(?:in|for)\\s+this\\s+session$",
+      "flags": "i",
+      "replacement": "是，且在当前会话中始终允许：$1"
+    },
+    {
+      "keywords": [
+        "yes",
+        "always",
+        "allow"
+      ],
+      "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+([\\s\\S]+)$",
+      "flags": "i",
+      "replacement": "是，并始终允许：$1"
+    },
+    {
+      "keywords": [
+        "yes",
+        "allow",
+        "conversation"
+      ],
+      "pattern": "^Yes,\\s+allow\\s+'([\\s\\S]+)'\\s+(?:in|for)\\s+this\\s+conversation$",
+      "flags": "i",
+      "replacement": "是，在本次对话中允许：'$1'"
+    },
+    {
+      "keywords": [
+        "yes",
+        "allow",
+        "conversation"
+      ],
+      "pattern": "^Yes,\\s+allow\\s+([\\s\\S]+)\\s+(?:in|for)\\s+this\\s+conversation$",
+      "flags": "i",
+      "replacement": "是，在本次对话中允许：$1"
+    },
+    {
+      "keywords": [
+        "delete",
+        "side"
+      ],
+      "pattern": "^Delete\\s+side\\s+question:\\s*([\\s\\S]+)$",
+      "flags": "i",
+      "replacement": "删除旁白追问：$1"
+    },
+    {
+      "keywords": [
+        "allow",
+        "run"
+      ],
+      "pattern": "^Allow\\s+([\\s\\S]+)\\s+to\\s+run\\s+this\\s+command\\??$",
+      "flags": "i",
+      "replacement": "是否允许 $1 执行此命令？"
+    },
+    {
+      "keywords": [
+        "wants",
+        "run"
+      ],
+      "pattern": "^(.+)\\s+wants\\s+to\\s+run\\s+a\\s+command$",
+      "flags": "i",
+      "replacement": "$1 请求执行一条终端命令"
+    },
+    {
+      "keywords": [
+        "always",
+        "allow"
+      ],
+      "pattern": "^Always\\s+allow\\s+([\\s\\S]+)$",
+      "flags": "i",
+      "replacement": "始终允许 $1"
+    },
+    {
+      "keywords": [
+        "delete"
+      ],
+      "pattern": "^Delete\\s+(\\d+)\\s+(files?|items?|conversations?)\\??$",
+      "flags": "i",
+      "replacement": "删除 $1 个项目？"
+    },
+    {
+      "keywords": [
+        "allow",
+        "access"
+      ],
+      "pattern": "^Allow\\s+access\\s+to\\s+([\\s\\S]+)\\??$",
+      "flags": "i",
+      "replacement": "是否允许访问 $1？"
+    },
+    {
+      "keywords": [
+        "allow"
+      ],
+      "pattern": "^Allow\\s+([\\s\\S]+)\\?$",
+      "flags": "",
+      "replacement": "是否允许 $1？"
+    },
+    {
+      "keywords": [
+        "trust"
+      ],
+      "pattern": "^Trust\\s+([^\\s?]+)\\?$",
+      "flags": "",
+      "replacement": "是否信任主机 $1？"
+    },
+    {
+      "keywords": [
+        "connect",
+        "anyway"
+      ],
+      "pattern": "^Connect\\s+to\\s+(.+?)\\s+anyway\\?$",
+      "flags": "i",
+      "replacement": "是否仍要连接到 $1？"
+    },
+    {
+      "keywords": [
+        "needs",
+        "use",
+        "computer"
+      ],
+      "pattern": "^([^\\n]+?)\\s+needs\\s+(.+?)\\s+to\\s+use\\s+your\\s+computer\\.$",
+      "flags": "",
+      "replacement": "$1 需要 $2 权限才能控制你的电脑"
+    },
+    {
+      "keywords": [
+        "stop",
+        "selected"
+      ],
+      "pattern": "^Stop\\s+(\\d+)\\s+selected$",
+      "flags": "i",
+      "replacement": "停止所选的 $1 项"
+    },
+    {
+      "keywords": [
         "file",
         "files"
       ],
@@ -2890,6 +3110,527 @@
       "pattern": "^Coordinator\\s+·\\s+(\\d+)\\s+of\\s+(\\d+)\\s+done$",
       "flags": "i",
       "replacement": "协调器 · 已完成 $1 / $2"
+    },
+    {
+      "pattern": "^(\\d+) models selected$",
+      "replacement": "已选择 $1 个模型",
+      "keywords": [
+        "models",
+        "selected"
+      ]
+    },
+    {
+      "pattern": "^Select model, current: (.+)$",
+      "replacement": "选择模型，当前：$1",
+      "keywords": [
+        "select",
+        "model",
+        "current"
+      ]
+    },
+    {
+      "pattern": "^Your quota for this model (?:will reset|resets) (?:at|on) (.+?)\\. Switch to another available model to continue\\.$",
+      "replacement": "当前模型的可用额度将于 $1 重置，请切换到其他可用模型以继续使用。",
+      "keywords": [
+        "quota",
+        "model",
+        "switch"
+      ]
+    },
+    {
+      "pattern": "^Your quota for this model (?:will reset|resets) (?:at|on) (.+)\\.$",
+      "replacement": "当前模型的可用额度将于 $1 重置。",
+      "keywords": [
+        "quota",
+        "model"
+      ]
+    },
+    {
+      "pattern": "^Your quota for (.+) has been reached\\. Switch to another available model to continue\\.$",
+      "replacement": "$1 的可用额度已用尽，请切换到其他可用模型以继续使用。",
+      "keywords": [
+        "quota",
+        "reached",
+        "switch"
+      ]
+    },
+    {
+      "pattern": "^Your quota for (.+) has been reached\\.$",
+      "replacement": "$1 的可用额度已用尽。",
+      "keywords": [
+        "quota",
+        "reached"
+      ]
+    },
+    {
+      "pattern": "^Your quota for (.+) will reset on (.+?)\\. Switch to another available model to continue\\.$",
+      "replacement": "$1 的可用额度将于 $2 重置，请切换到其他可用模型以继续使用。",
+      "keywords": [
+        "quota",
+        "reset",
+        "switch"
+      ]
+    },
+    {
+      "pattern": "^Your quota for (.+) resets (?:at|on) (.+)\\.$",
+      "replacement": "$1 的可用额度将于 $2 重置。",
+      "keywords": [
+        "quota",
+        "resets"
+      ]
+    },
+    {
+      "pattern": "^Your plan's baseline quota will refresh on (.+?)\\. To continue using this model now, enable AI Credit overages\\.$",
+      "replacement": "当前套餐的基础额度将于 $1 刷新。若需立即继续使用此模型，请开启 AI 积分超额使用。",
+      "keywords": [
+        "quota",
+        "refresh",
+        "overages"
+      ]
+    },
+    {
+      "pattern": "^Your plan's baseline quota will refresh on (.+)\\.$",
+      "replacement": "当前套餐的基础额度将于 $1 刷新。",
+      "keywords": [
+        "quota",
+        "refresh"
+      ]
+    },
+    {
+      "pattern": "^You need at least (\\d+) AI Credits to send messages\\. To continue using (.+?) now, purchase more AI Credits\\. Your plan's baseline quota will refresh on (.+?)\\.$",
+      "replacement": "发送消息至少需要 $1 点 AI 积分。若需立即继续使用 $2，请购买更多 AI 积分。基础额度将于 $3 刷新。",
+      "keywords": [
+        "credits",
+        "purchase",
+        "refresh"
+      ]
+    },
+    {
+      "pattern": "^You need at least (\\d+) AI Credits to send messages\\. To continue using (.+?) now, purchase more AI Credits\\.$",
+      "replacement": "发送消息至少需要 $1 点 AI 积分。若需立即继续使用 $2，请购买更多 AI 积分。",
+      "keywords": [
+        "credits",
+        "purchase"
+      ]
+    },
+    {
+      "pattern": "^You need more AI Credits to send messages\\. To continue using (.+?) now, purchase more AI Credits\\. Your plan's baseline quota will refresh on (.+?)\\.$",
+      "replacement": "需要更多 AI 积分才能发送消息。若需立即继续使用 $1，请购买更多 AI 积分。基础额度将于 $2 刷新。",
+      "keywords": [
+        "credits",
+        "purchase",
+        "refresh"
+      ]
+    },
+    {
+      "pattern": "^You need more AI Credits to send messages\\. To continue using (.+?) now, purchase more AI Credits\\.$",
+      "replacement": "需要更多 AI 积分才能发送消息。若需立即继续使用 $1，请购买更多 AI 积分。",
+      "keywords": [
+        "credits",
+        "purchase"
+      ]
+    },
+    {
+      "pattern": "^Add (.+) resources$",
+      "replacement": "添加 $1 资源",
+      "keywords": [
+        "add",
+        "resources"
+      ]
+    },
+    {
+      "pattern": "^Connect your account to browse (.+)\\.$",
+      "replacement": "连接你的账号以浏览 $1。",
+      "keywords": [
+        "connect",
+        "account",
+        "browse"
+      ]
+    },
+    {
+      "pattern": "^Add \\((\\d+)\\)$",
+      "replacement": "添加 ($1)",
+      "keywords": [
+        "add"
+      ]
+    },
+    {
+      "pattern": "^A project's private resources must all belong to one owner \\((.+)\\)\\.$",
+      "replacement": "同一项目的私有资源必须归属于同一所有者（$1）。",
+      "keywords": [
+        "private",
+        "resources",
+        "owner"
+      ]
+    },
+    {
+      "pattern": "^Marked (\\d+) conversations as read$",
+      "replacement": "已将 $1 个对话标为已读",
+      "keywords": [
+        "marked",
+        "conversations",
+        "read"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) folders in this project could not be loaded because their locations are invalid\\.$",
+      "replacement": "此项目中有 $1 个文件夹因路径无效而无法加载。",
+      "keywords": [
+        "folders",
+        "invalid"
+      ]
+    },
+    {
+      "pattern": "^Connected to (.+)$",
+      "replacement": "已连接到 $1",
+      "keywords": [
+        "connected"
+      ]
+    },
+    {
+      "pattern": "^Couldn't connect to (.+)$",
+      "replacement": "无法连接到 $1",
+      "keywords": [
+        "connect"
+      ]
+    },
+    {
+      "pattern": "^This window's agents, files, and terminals are on (.+)\\.$",
+      "replacement": "当前窗口的智能体、文件与终端均运行在 $1 上。",
+      "keywords": [
+        "window",
+        "agents",
+        "terminals"
+      ]
+    },
+    {
+      "pattern": "^Stream and control (.+) directly in the side pane\\.$",
+      "replacement": "直接在侧边面板中实时查看并控制 $1。",
+      "keywords": [
+        "stream",
+        "control",
+        "pane"
+      ]
+    },
+    {
+      "pattern": "^\\+(\\d+) more$",
+      "replacement": "另外 $1 项",
+      "keywords": [
+        "more"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) of (\\d+) tasks done$",
+      "replacement": "已完成 $1 / $2 项任务",
+      "keywords": [
+        "tasks",
+        "done"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) of (\\d+)$",
+      "replacement": "$1 / $2",
+      "keywords": [
+        "of"
+      ]
+    },
+    {
+      "pattern": "^(\\d+\\/\\d+) done$",
+      "replacement": "已完成 $1",
+      "keywords": [
+        "done"
+      ]
+    },
+    {
+      "pattern": "^Up next · (\\d+)$",
+      "replacement": "接下来 · $1",
+      "keywords": [
+        "next"
+      ]
+    },
+    {
+      "pattern": "^Waiting on (@[\\w.-]+)$",
+      "replacement": "等待 $1",
+      "keywords": [
+        "waiting"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) waiting on (@[\\w.-]+)$",
+      "replacement": "$1 项等待 $2",
+      "keywords": [
+        "waiting"
+      ]
+    },
+    {
+      "pattern": "^Waiting on (\\d+)$",
+      "replacement": "等待 $1 位成员",
+      "keywords": [
+        "waiting"
+      ]
+    },
+    {
+      "pattern": "^Working for (@[\\w.-]+)$",
+      "replacement": "正在为 $1 执行任务",
+      "keywords": [
+        "working"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) stuck$",
+      "replacement": "$1 项停滞",
+      "keywords": [
+        "stuck"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) needs? you$",
+      "replacement": "$1 项待你处理",
+      "keywords": [
+        "you",
+        "need",
+        "needs"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) in review$",
+      "replacement": "$1 项审核中",
+      "keywords": [
+        "review"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) threads? open$",
+      "replacement": "$1 个活跃线程",
+      "keywords": [
+        "open",
+        "thread",
+        "threads"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) threads?$",
+      "replacement": "$1 个线程",
+      "keywords": [
+        "thread",
+        "threads"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) active$",
+      "replacement": "$1 项进行中",
+      "keywords": [
+        "active"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) done$",
+      "replacement": "$1 项已完成",
+      "keywords": [
+        "done"
+      ]
+    },
+    {
+      "pattern": "^last seen (\\d+)m ago$",
+      "replacement": "$1 分钟前在线",
+      "keywords": [
+        "seen",
+        "ago"
+      ]
+    },
+    {
+      "pattern": "^last seen (\\d+)h ago$",
+      "replacement": "$1 小时前在线",
+      "keywords": [
+        "seen",
+        "ago"
+      ]
+    },
+    {
+      "pattern": "^last seen (\\d+)d ago$",
+      "replacement": "$1 天前在线",
+      "keywords": [
+        "seen",
+        "ago"
+      ]
+    },
+    {
+      "pattern": "^Runs on (.+)$",
+      "replacement": "运行于 $1",
+      "keywords": [
+        "runs"
+      ]
+    },
+    {
+      "pattern": "^From ([A-Za-z0-9_.-]+)$",
+      "replacement": "来自 $1",
+      "keywords": [
+        "from"
+      ]
+    },
+    {
+      "pattern": "^To ([A-Za-z0-9_.-]+)$",
+      "replacement": "发给 $1",
+      "keywords": [
+        "to"
+      ]
+    },
+    {
+      "pattern": "^Open (@[A-Za-z0-9_.-]+)$",
+      "replacement": "打开 $1",
+      "keywords": [
+        "open"
+      ]
+    },
+    {
+      "pattern": "^Go to #(\\d+) on the Board$",
+      "replacement": "前往看板查看 #$1",
+      "keywords": [
+        "board",
+        "go"
+      ]
+    },
+    {
+      "pattern": "^Go to #(\\d+) \\(([^)]+)\\)$",
+      "replacement": "跳转到 #$1 ($2)",
+      "keywords": [
+        "go"
+      ]
+    },
+    {
+      "pattern": "^Go to #(\\d+)$",
+      "replacement": "跳转到 #$1",
+      "keywords": [
+        "go"
+      ]
+    },
+    {
+      "pattern": "^Post #(\\d+) was not found$",
+      "replacement": "未找到第 #$1 条消息",
+      "keywords": [
+        "post",
+        "found"
+      ]
+    },
+    {
+      "pattern": "^Loading earlier posts(?:…|\\.{3}) \\((\\d+) older\\)$",
+      "replacement": "正在加载更早的消息…（还有 $1 条历史消息）",
+      "keywords": [
+        "earlier",
+        "older"
+      ]
+    },
+    {
+      "pattern": "^Retry loading (\\d+) earlier posts?$",
+      "replacement": "重试加载 $1 条更早的消息",
+      "keywords": [
+        "retry",
+        "earlier"
+      ]
+    },
+    {
+      "pattern": "^Show (\\d+) earlier posts? \\((\\d+) older\\)$",
+      "replacement": "显示前 $1 条消息（共 $2 条更早消息）",
+      "keywords": [
+        "earlier",
+        "older"
+      ]
+    },
+    {
+      "pattern": "^Loading (\\d+) earlier posts?\\.$",
+      "replacement": "正在加载 $1 条更早的消息。",
+      "keywords": [
+        "loading",
+        "earlier"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) earlier posts? could not be loaded\\.$",
+      "replacement": "无法加载 $1 条更早的消息。",
+      "keywords": [
+        "earlier",
+        "loaded"
+      ]
+    },
+    {
+      "pattern": "^(@[\\w.-]+) ran out of quota$",
+      "replacement": "$1 额度已用尽",
+      "keywords": [
+        "quota"
+      ]
+    },
+    {
+      "pattern": "^(@[\\w.-]+) looks stuck$",
+      "replacement": "$1 似乎已停滞",
+      "keywords": [
+        "stuck"
+      ]
+    },
+    {
+      "pattern": "^(@[\\w.-]+) hit an error$",
+      "replacement": "$1 遇到错误",
+      "keywords": [
+        "error"
+      ]
+    },
+    {
+      "pattern": "^Thinking: ([\\s\\S]+)$",
+      "replacement": "思考中：$1",
+      "keywords": [
+        "thinking"
+      ]
+    },
+    {
+      "pattern": "^Latest action: ([\\s\\S]+)$",
+      "replacement": "最新操作：$1",
+      "keywords": [
+        "latest",
+        "action"
+      ]
+    },
+    {
+      "pattern": "^Coordinator · (\\d+) of (\\d+) done(.*)$",
+      "replacement": "协调员 · 已完成 $1 / $2$3",
+      "keywords": [
+        "coordinator",
+        "done"
+      ]
+    },
+    {
+      "pattern": "^Exporting (\\d+)%$",
+      "replacement": "正在导出 $1%",
+      "keywords": [
+        "exporting"
+      ]
+    },
+    {
+      "pattern": "^Exporting (.+?)(?:…|\\.{3})$",
+      "replacement": "正在导出 $1…",
+      "keywords": [
+        "exporting"
+      ]
+    },
+    {
+      "pattern": "^Rendering (.+?)(?:…|\\.{3})$",
+      "replacement": "正在渲染 $1…",
+      "keywords": [
+        "rendering"
+      ]
+    },
+    {
+      "pattern": "^Download (.+\\.gif)$",
+      "replacement": "下载 $1",
+      "keywords": [
+        "download"
+      ]
+    },
+    {
+      "pattern": "^GIF ready \\((.+)\\) — right-click image to save\\.$",
+      "replacement": "GIF 已就绪（$1）— 右键点击图片即可保存。",
+      "keywords": [
+        "gif",
+        "ready"
+      ]
     }
   ]
 }

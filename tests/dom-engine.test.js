@@ -8,7 +8,6 @@ const { loadAndValidateDictionaries } = require('../tools/build-payload');
 const dicts = loadAndValidateDictionaries();
 const bundle = {
   sandboxRules: dicts.sandboxRules,
-  highRiskBilingual: dicts.highRiskBilingual,
   uiStatic: dicts.uiStatic,
   uiPatterns: dicts.uiPatterns,
   nativeMenu: dicts.nativeMenu,
@@ -100,8 +99,8 @@ function createMockDom(locationObj = { protocol: 'http:', hostname: '127.0.0.1' 
       const fns = this.listeners.get('click') || [];
       fns.forEach((fn) => fn({ target: this }));
     }
-    attachShadow() {
-      this.shadowRoot = new MockShadowRoot(this);
+    attachShadow(init) {
+      this.shadowRoot = new MockShadowRoot(this, init && init.mode ? init.mode : 'open');
       return this.shadowRoot;
     }
     matches(selectorList) {
@@ -135,9 +134,10 @@ function createMockDom(locationObj = { protocol: 'http:', hostname: '127.0.0.1' 
   }
 
   class MockShadowRoot extends MockNode {
-    constructor(host) {
+    constructor(host, mode = 'open') {
       super(11);
       this.host = host;
+      this.mode = mode;
     }
   }
 
@@ -375,28 +375,22 @@ test('High-risk terminal command approval preserves raw command verbatim and enf
   installDomEngine(dom.win, bundle);
 
   assert.equal(editor.textContent, 'rm -rf ./build');
-  assert.equal(editor.getAttribute('aria-label'), '编辑授权目标命令 (Edit permission target)');
-  assert.equal(heading.textContent, '该命令需要人工批准 (Command requires approval)');
-  assert.equal(
-    warning.textContent,
-    '警告：此命令将在沙盒外运行 (This command will run outside the sandbox)'
-  );
-  assert.equal(
-    reqLine.textContent,
-    '请求授权执行命令 (Requesting permission to run)：rm -rf ./build'
-  );
-  assert.equal(opt1.textContent, '是，仅允许这一次 (Yes, allow this time)');
+  assert.equal(editor.getAttribute('aria-label'), '编辑授权目标命令');
+  assert.equal(heading.textContent, '该命令需要人工批准');
+  assert.equal(warning.textContent, '此命令将在沙盒外运行');
+  assert.equal(reqLine.textContent, '请求授权执行命令：rm -rf ./build');
+  assert.equal(opt1.textContent, '是，仅允许这一次');
   assert.equal(
     opt2.textContent,
-    "是，且在本次对话中始终允许 (Yes, and always allow in this conversation)：'rm -rf ./build'"
+    "是，且在本次对话中始终允许：'rm -rf ./build'"
   );
   assert.equal(
     opt3.textContent,
-    "高风险：是，并永久始终允许 (Yes, and always allow)：'rm -rf ./build'"
+    "是，并始终允许：'rm -rf ./build'"
   );
-  assert.equal(btnAllow.textContent, '始终允许 (Always Allow)');
-  assert.equal(btnDeny.textContent, '拒绝 (Deny)');
-  assert.equal(btnClose.textContent, '关闭 (Close)');
+  assert.equal(btnAllow.textContent, '始终允许');
+  assert.equal(btnDeny.textContent, '拒绝');
+  assert.equal(btnClose.textContent, '关闭');
 });
 
 test('Complex commands with inner single quotes, Chinese paths, newlines, $env variables, and mixed-language UI templates translate cleanly without loops', () => {
@@ -409,7 +403,7 @@ test('Complex commands with inner single quotes, Chinese paths, newlines, $env v
   assert.equal(opt2Res.changed, true);
   assert.equal(
     opt2Res.translated,
-    `是，且在本次对话中始终允许 (Yes, and always allow in this conversation)：'${complexCmd}'`
+    `是，且在本次对话中始终允许：'${complexCmd}'`
   );
   // 幂等性校验：二次翻译必须微秒短路，绝不重复包装
   assert.equal(t.translateText(opt2Res.translated).changed, false);
@@ -417,7 +411,7 @@ test('Complex commands with inner single quotes, Chinese paths, newlines, $env v
   const opt3Raw = `Yes, and always allow '${complexCmd}'`;
   const opt3Res = t.translateText(opt3Raw);
   assert.equal(opt3Res.changed, true);
-  assert.equal(opt3Res.translated, `高风险：是，并永久始终允许 (Yes, and always allow)：'${complexCmd}'`);
+  assert.equal(opt3Res.translated, `是，并始终允许：'${complexCmd}'`);
   assert.equal(t.translateText(opt3Res.translated).changed, false);
 
   // 多行命令与无单引号目标（如域名/工具授权）
@@ -426,32 +420,32 @@ test('Complex commands with inner single quotes, Chinese paths, newlines, $env v
   assert.equal(multiLineRes.changed, true);
   assert.equal(
     multiLineRes.translated,
-    `是，且在本次对话中始终允许 (Yes, and always allow in this conversation)：'${multiLineCmd}'`
+    `是，且在本次对话中始终允许：'${multiLineCmd}'`
   );
 
   assert.equal(
     t.translateText('Yes, and always allow github.com in this conversation').translated,
-    '是，且在本次对话中始终允许 (Yes, and always allow in this conversation)：github.com'
+    '是，且在本次对话中始终允许：github.com'
   );
   assert.equal(
     t.translateText('Yes, and always allow "https://example.com" in this workspace').translated,
-    '是，且在当前项目中始终允许 (Yes, and always allow in this workspace)："https://example.com"'
+    '是，且在当前项目中始终允许："https://example.com"'
   );
 
-  // 含中文参数的常规与高风险混合模板
+  // 含中文参数的常规与混合模板
   assert.equal(t.translateText('Select project, current: 示例项目').translated, '选择项目（当前：示例项目）');
   assert.equal(t.translateText('Branch, current: 功能分支').translated, 'Git 分支（当前：功能分支）');
   assert.equal(t.translateText('Search in 示例项目...').translated, '在 示例项目 中搜索...');
   assert.equal(
     t.translateText('Delete side question: 菜单翻译').translated,
-    '删除旁白追问：菜单翻译 (Delete side question: 菜单翻译)'
+    '删除旁白追问：菜单翻译'
   );
   assert.equal(
     t.translateText('Allow 推送更新到 GitHub?').translated,
-    '是否允许 推送更新到 GitHub？ (Allow 推送更新到 GitHub?)'
+    '是否允许 推送更新到 GitHub？'
   );
 
-  // 审批卡片即使位于助手消息区域内（controlOnly）且使用 Allow ...? 标题，选项与提交按钮仍可靠双语化
+  // 审批卡片即使位于助手消息区域内（controlOnly）且使用 Allow ...? 标题，选项与提交按钮仍可靠翻译
   const dom = createMockDom();
   const { body, MockElement, MockText } = dom;
   const assistantMsg = new MockElement('div', { 'data-message-role': 'assistant' });
@@ -477,11 +471,11 @@ test('Complex commands with inner single quotes, Chinese paths, newlines, $env v
 
   installDomEngine(dom.win, bundle);
 
-  assert.equal(titleEl.textContent, '是否允许 push update to GitHub？ (Allow push update to GitHub?)');
-  assert.equal(opt1Btn.textContent, '是，仅允许这一次 (Yes, allow this time)');
+  assert.equal(titleEl.textContent, '是否允许 push update to GitHub？');
+  assert.equal(opt1Btn.textContent, '是，仅允许这一次');
   assert.equal(opt2Btn.textContent, opt2Res.translated);
   assert.equal(opt3Btn.textContent, opt3Res.translated);
-  assert.equal(submitBtn.textContent, '提交 (Submit)');
+  assert.equal(submitBtn.textContent, '提交');
 });
 
 test('Physical immunity sandbox isolates Monaco, xterm, File Viewer code, breadcrumbs, prose, and streaming word spans', () => {
@@ -621,8 +615,8 @@ test('Bottom-right floating language switcher mounts in Shadow DOM with zero hot
   // 模式 1：标准中文
   assert.equal(controller.getMode(), 'zh');
   assert.equal(shadowSpan.textContent, '偏好设置');
-  assert.equal(highRiskBtn.textContent, '允许 (Allow)');
-  assert.equal(turboLabel.textContent, '极速全放行 (Turbo)');
+  assert.equal(highRiskBtn.textContent, '允许');
+  assert.equal(turboLabel.textContent, '极速模式 (Turbo)');
 
   // 模式 2：中英对照
   controller.setMode('bilingual');
@@ -774,7 +768,7 @@ test('Antigravity 2.34.0 voices, model effort tooltips, settings sections, and u
   assert.equal(t.translateText('File access rules').translated, '文件访问规则');
   assert.equal(t.translateText('Terminal commands').translated, '终端命令');
   assert.equal(t.translateText('MCP tools').translated, 'MCP 工具');
-  assert.equal(t.translateText('Commands outside sandbox').translated, '沙盒外允许执行的命令 (Commands outside sandbox)');
+  assert.equal(t.translateText('Commands outside sandbox').translated, '沙盒外允许执行的命令');
   assert.match(
     t.translateText('Controls whether terminal commands require your approval before running.\n\nNote: A change to this setting will only apply to new messages sent to the agent.').translated,
     /控制运行终端命令前是否需要人工批准/
@@ -1001,13 +995,12 @@ test('Anti-drift resilience preserves translations across typography, casing, pu
     '你的方案基础配额将于 5/1/2026 重置。若需立即继续使用此模型，请开启 AI 积分超额计费。'
   );
 
-  // 3) 高风险长句即使大小写/弯引号微调，仍强制保留英文双语对照（绝不降级）
+  // 3) 长句抗大小写漂移仍能准确命中
   const hrDrifted = t.translateText(
     'CONTROLS WHETHER THE AGENT CAN RUN CUSTOM JAVASCRIPT TO AUTOMATE COMPLEX BROWSER ACTIONS.'
   );
   assert.equal(hrDrifted.changed, true);
-  assert.match(hrDrifted.translated, /Browser|JavaScript/i);
-  assert.match(hrDrifted.translated, /[\u4e00-\u9fff]/);
+  assert.match(hrDrifted.translated, /控制智能体是否可在浏览器中执行自定义 JavaScript/);
 
   // 4) 安全护盾零回退：代码/路径/命令/kebab-slug/缩写/裸斜杠词依然 100% 锁定
   for (const shielded of [
@@ -1228,10 +1221,10 @@ test('Antigravity 2.35.2 in-flight model switching, sidebar display options, Com
   assert.equal(t.translateText('Auto-Resolve').translated, '自动归结');
   assert.equal(t.translateText('Needs Input').translated, '等待输入');
 
-  // 5) 项目/对话菜单与高风险删除弹窗
+  // 5) 项目/对话菜单与删除选项
   assert.equal(t.translateText('Copy Project Name').translated, '复制项目名称');
-  assert.equal(t.translateText('Delete Project').translated, '删除项目 (Delete Project)');
-  assert.equal(t.translateText('Delete Permanently').translated, '永久删除 (Delete Permanently)');
+  assert.equal(t.translateText('Delete Project').translated, '删除项目');
+  assert.equal(t.translateText('Delete Permanently').translated, '永久删除');
   assert.equal(t.translateText('Mark Unread').translated, '标为未读');
   assert.equal(
     t.translateText('2 active conversations and 1 archived conversation').translated,
@@ -1317,7 +1310,7 @@ test('Adjacent split text nodes merge cleanly without breaking Use+Voice, Automa
   assert.equal(t.translateText('View Split Diff').translated, '并排对比视图');
   assert.equal(t.translateText('Hide Whitespace Changes').translated, '隐藏空白字符变更');
   assert.equal(t.translateText('Continue as a New Conversation').translated, '作为新对话继续');
-  assert.equal(t.translateText('Delete Side Question').translated, '删除旁白追问 (Delete Side Question)');
+  assert.equal(t.translateText('Delete Side Question').translated, '删除旁白追问');
 
   // 4) 全界面右键菜单与子菜单
   assert.equal(t.translateText('Open in Side Panel').translated, '在侧边面板中打开');
@@ -1330,8 +1323,8 @@ test('Adjacent split text nodes merge cleanly without breaking Use+Voice, Automa
   assert.equal(t.translateText('Pin Tab').translated, '固定标签页');
   assert.equal(t.translateText('Close Tabs to the Right').translated, '关闭右侧标签页');
   assert.equal(t.translateText('Fork in Current Workspace').translated, '在当前工作区中派生');
-  assert.equal(t.translateText('Undo to Here').translated, '回滚到此处 (Undo to Here)');
-  assert.equal(t.translateText('Delete Group').translated, '删除分组 (Delete Group)');
+  assert.equal(t.translateText('Undo to Here').translated, '回滚到此处');
+  assert.equal(t.translateText('Delete Group').translated, '删除分组');
 });
 
 test('Cancel is pure Chinese on normal pages and bilingual in high-risk dialogs; Review, Search, Open File, Feedback, Code Block, and plugin:// Swarm UI translate cleanly', () => {
@@ -1394,7 +1387,7 @@ test('Cancel is pure Chinese on normal pages and bilingual in high-risk dialogs;
   highRiskDialog.appendChild(riskCancelBtn);
   riskDom.body.appendChild(highRiskDialog);
   installDomEngine(riskDom.win, bundle);
-  assert.equal(riskCancelBtn.textContent, '取消 (Cancel)');
+  assert.equal(riskCancelBtn.textContent, '取消');
 
   // 3) Review / Search / Open File / Feedback / Code Block 文案与动态正则
   const t = createDomTranslator(bundle);
@@ -1494,7 +1487,7 @@ test('Cancel is pure Chinese on normal pages and bilingual in high-risk dialogs;
       ['p5', '复制项目名称'],
       ['p6', '项目设置'],
       ['p7', '在文件资源管理器中显示'],
-      ['p8', '删除项目 (Delete Project)'],
+      ['p8', '删除项目'],
       ['m1', '回答不错'],
       ['m2', '回答不佳'],
     ]
@@ -1585,8 +1578,8 @@ test('Open SSH Host modal and SSH remote security prompts translate accurately',
   assert.equal(chooseBtn.textContent, '选择文件…');
   assert.equal(emptyHosts.textContent, '~/.ssh/config 中暂无主机，请在上方直接输入。');
   assert.equal(customEmptyHosts.textContent, 'C:\\Users\\demo\\.ssh\\config 中暂无主机，请在上方直接输入。');
-  assert.equal(hostKeyTitle.textContent, '是否信任主机 github.com？ (Trust github.com?)');
-  assert.equal(updatedKeysTitle.textContent, '是否接受更新后的主机密钥？ (Accept updated host keys?)');
+  assert.equal(hostKeyTitle.textContent, '是否信任主机 github.com？');
+  assert.equal(updatedKeysTitle.textContent, '是否接受更新后的主机密钥？');
   assert.equal(errBanner.textContent, '无法连接到 prod-box');
 });
 
@@ -1769,10 +1762,10 @@ test('Side Question empty state, Swarm Board empty/board/hive UI, and Antigravit
 
   assert.equal(composerStatus.textContent, '3 个任务运行中');
   assert.equal(composerStatus.getAttribute('aria-label'), '3 tasks running — 恢复分栏视图');
-  assert.equal(subagentNeeds.textContent, '子智能体需要人工批准 (Subagent needs approval)');
+  assert.equal(subagentNeeds.textContent, '子智能体需要人工批准');
   assert.equal(unreadPill.textContent, '有未读消息');
   assert.equal(addEnvBtn.textContent, '添加环境变量');
-  assert.equal(delSecretBtn.textContent, '删除网络密钥 (Delete Network Secret)');
+  assert.equal(delSecretBtn.textContent, '删除网络密钥');
   assert.equal(
     feedsEmpty.textContent,
     '当前没有需要你处理的事项。新的交付物、文档与智能体进展会显示在这里。'
@@ -1852,6 +1845,316 @@ test('Subframe Swarm Board syncs initial bilingual/zh/en mode via parent postMes
   assert.ok(desc.textContent.includes('在当前对话中启动的智能体集群会自动显示在这里'));
   assert.ok(desc.textContent.includes('/swarm'));
 });
+
+test('Multi-plugin coexistence: standard notranslate attrs, per-node circuit breaker, split text group recovery, closed Shadow DOM, and iframe 5-layer guard', () => {
+  // 1) 标准防翻译标记与中文 aria-label 免疫 + 自家悬浮球携带防翻译标记
+  const dom = createMockDom();
+  const { body, MockElement, MockText } = dom;
+  const noTranslateSpan = new MockElement('span', { translate: 'no' });
+  noTranslateSpan.appendChild(new MockText('Settings'));
+  const clsNoTranslate = new MockElement('div', {}, ['notranslate']);
+  clsNoTranslate.appendChild(new MockText('Cancel'));
+  const zhBreadcrumb = new MockElement('nav', { 'aria-label': '文件路径导航' });
+  zhBreadcrumb.appendChild(new MockText('Preferences'));
+  body.appendChild(noTranslateSpan);
+  body.appendChild(clsNoTranslate);
+  body.appendChild(zhBreadcrumb);
+
+  // 2) closed Shadow DOM 默认不侵入，open Shadow DOM 受宿主 hard-immune 保护
+  const closedHost = new MockElement('div');
+  const openImmuneHost = new MockElement('div', {}, ['notranslate']);
+
+  // 3) 外部汉化脚本二次改写冲突探测与高频乒乓单节点熔断
+  const contestedBtn = new MockElement('button');
+  contestedBtn.appendChild(new MockText('Allow'));
+  body.appendChild(contestedBtn);
+
+  // 4) 拆分文本节点合并后被外部插入元素导致断裂 -> 自动复位无幽灵尾巴
+  const splitP = new MockElement('p');
+  const t1 = new MockText('No ');
+  const t2 = new MockText('automations');
+  const t3 = new MockText(' yet');
+  splitP.appendChild(t1);
+  splitP.appendChild(t2);
+  splitP.appendChild(t3);
+  body.appendChild(splitP);
+
+  // 5) iframe 五层守卫：拦截 prose-immune / srcdoc / sandbox / 异端口 localhost / lang="zh"
+  const proseMsg = new MockElement('div', { 'data-message-role': 'assistant' });
+  const proseIframe = new MockElement('iframe', { src: 'http://127.0.0.1/card.html' });
+  const proseDoc = createMockDom({ protocol: 'http:', hostname: '127.0.0.1', port: '' });
+  proseDoc.body.appendChild(new proseDoc.MockElement('button')).appendChild(new proseDoc.MockText('Allow'));
+  proseIframe.contentWindow = proseDoc.win;
+  proseIframe.contentDocument = proseDoc.doc;
+  proseMsg.appendChild(proseIframe);
+
+  const srcdocIframe = new MockElement('iframe', { srcdoc: '<button>Settings</button>' });
+  const srcdocDoc = createMockDom({ protocol: 'about:', hostname: '' });
+  srcdocDoc.body.appendChild(new srcdocDoc.MockElement('button')).appendChild(new srcdocDoc.MockText('Settings'));
+  srcdocIframe.contentWindow = srcdocDoc.win;
+  srcdocIframe.contentDocument = srcdocDoc.doc;
+
+  const devPreviewIframe = new MockElement('iframe', { src: 'http://127.0.0.1:3000/' });
+  const devDoc = createMockDom({ protocol: 'http:', hostname: '127.0.0.1', port: '3000' });
+  devDoc.body.appendChild(new devDoc.MockElement('button')).appendChild(new devDoc.MockText('Settings'));
+  devPreviewIframe.contentWindow = devDoc.win;
+  devPreviewIframe.contentDocument = devDoc.doc;
+
+  body.appendChild(proseMsg);
+  body.appendChild(srcdocIframe);
+  body.appendChild(devPreviewIframe);
+
+  const { controller } = installDomEngine(dom.win, bundle);
+
+  assert.equal(noTranslateSpan.textContent, 'Settings');
+  assert.equal(clsNoTranslate.textContent, 'Cancel');
+  assert.equal(zhBreadcrumb.textContent, 'Preferences');
+
+  const floatingHost = body.childNodes.find((n) => n.id === 'nawe-floating-root');
+  assert.equal(floatingHost.getAttribute('translate'), 'no');
+  assert.equal(floatingHost.classList.has('notranslate'), true);
+
+  // closed Shadow DOM 不被侵入
+  const closedSr = closedHost.attachShadow({ mode: 'closed' });
+  const closedSpan = new MockElement('span');
+  closedSpan.appendChild(new MockText('Settings'));
+  closedSr.appendChild(closedSpan);
+  const openImmuneSr = openImmuneHost.attachShadow({ mode: 'open' });
+  const openImmuneSpan = new MockElement('span');
+  openImmuneSpan.appendChild(new MockText('Settings'));
+  openImmuneSr.appendChild(openImmuneSpan);
+  controller.rescan();
+  assert.equal(closedSpan.textContent, 'Settings');
+  assert.equal(openImmuneSpan.textContent, 'Settings');
+
+  // 拆分文本节点正常合并后，模拟中间插入 <span> 破坏连续结构 -> 复位回原英文不留幽灵尾巴
+  assert.equal(splitP.textContent, '暂无自动化任务');
+  const injectedSpan = new MockElement('span');
+  injectedSpan.appendChild(new MockText('x'));
+  splitP.childNodes.splice(1, 0, injectedSpan);
+  controller.rescan();
+  assert.equal(t1.nodeValue, 'No ');
+  assert.equal(t2.nodeValue, 'automations');
+  assert.equal(t3.nodeValue, ' yet');
+
+  // 模拟第三方汉化反复篡改 contestedBtn -> 触发礼让与冲突标志，但不触发全局熔断
+  assert.equal(contestedBtn.textContent, '允许');
+  for (let i = 0; i < 6; i++) {
+    contestedBtn.childNodes[0].nodeValue = '外部允许';
+    controller.rescan();
+  }
+  assert.equal(controller.hasConflict(), true);
+  assert.equal(controller.isTripped(), false);
+  assert.equal(contestedBtn.textContent, '外部允许');
+
+  // iframe 守卫：三类隔离帧均不被误翻
+  assert.equal(proseDoc.body.childNodes[0].textContent, 'Allow');
+  assert.equal(srcdocDoc.body.childNodes[0].textContent, 'Settings');
+  assert.equal(devDoc.body.childNodes[0].textContent, 'Settings');
+
+  // 子帧 <html lang="zh-CN"> 自动跳过安装
+  const zhSub = createMockDom({ protocol: 'plugin:', hostname: 'other-plugin' });
+  zhSub.win.top = dom.win;
+  zhSub.doc.documentElement.setAttribute('lang', 'zh-CN');
+  const zhRes = installDomEngine(zhSub.win, bundle);
+  assert.equal(zhRes.installed, false);
+  assert.equal(zhRes.reason, 'subframe-opted-out');
+});
+
+test('Antigravity 2.36.0 Swarm sidecar, Markdown archive toast, project creation tooltips, remote resources, and model quota tooltips translate accurately', () => {
+  const dom = createMockDom();
+  const { body, MockElement, MockText } = dom;
+
+  // 1) 右下角归档通知弹窗（含 .prose Markdown 容器与内联图标）
+  const toastEl = new MockElement('div', { 'data-testid': 'toast-notification' });
+  const toastTitle = new MockElement('div', {}, ['prose']);
+  toastTitle.appendChild(new MockText('Conversation Archived'));
+  const toastBody = new MockElement('div', {}, ['prose']);
+  toastBody.appendChild(new MockText('View archived in the sidebar ('));
+  const filterIcon = new MockElement('span', {}, ['icon']);
+  toastBody.appendChild(filterIcon);
+  toastBody.appendChild(new MockText('menu).'));
+  toastEl.appendChild(toastTitle);
+  toastEl.appendChild(toastBody);
+  body.appendChild(toastEl);
+
+  // 2) Swarm 侧边看板空状态（保留 <code>/swarm</code>）
+  const swarmEmpty = new MockElement('section', { id: 'empty' });
+  const swarmEmptyTitle = new MockElement('h2', { id: 'empty-title' });
+  swarmEmptyTitle.appendChild(new MockText('No swarm in this conversation'));
+  const swarmEmptyBody = new MockElement('p', { id: 'empty-body' });
+  swarmEmptyBody.appendChild(new MockText('Swarms started in this conversation appear here automatically, with their board, members and @mention graph. Start one with'));
+  const swarmCode = new MockElement('code');
+  swarmCode.appendChild(new MockText('/swarm'));
+  swarmEmptyBody.appendChild(swarmCode);
+  swarmEmptyBody.appendChild(new MockText('.'));
+  const swarmWatching = new MockElement('p');
+  swarmWatching.appendChild(new MockText('Watching for a swarm'));
+  swarmEmpty.appendChild(swarmEmptyTitle);
+  swarmEmpty.appendChild(swarmEmptyBody);
+  swarmEmpty.appendChild(swarmWatching);
+  body.appendChild(swarmEmpty);
+
+  // 3) 创建项目 / 远程连接弹窗与悬浮提示
+  const tooltipEl = new MockElement('div', { role: 'tooltip' });
+  tooltipEl.appendChild(new MockText('Create a project on this computer or remotely.'));
+  const quotaTooltip = new MockElement('div', { role: 'tooltip' });
+  quotaTooltip.appendChild(new MockText('Your quota for this model is running low.'));
+  const selectFolderLabel = new MockElement('div');
+  selectFolderLabel.appendChild(new MockText('Select Folder(s)'));
+  const selectResLabel = new MockElement('div');
+  selectResLabel.appendChild(new MockText('Select Resource(s)'));
+  const addResBtn = new MockElement('button');
+  addResBtn.appendChild(new MockText('Add Resource'));
+  const cloudNotice = new MockElement('span');
+  cloudNotice.appendChild(new MockText('Uploaded files and connected resources are mounted in your cloud environment.'));
+  body.appendChild(tooltipEl);
+  body.appendChild(quotaTooltip);
+  body.appendChild(selectFolderLabel);
+  body.appendChild(selectResLabel);
+  body.appendChild(addResBtn);
+  body.appendChild(cloudNotice);
+
+  installDomEngine(dom.win, bundle);
+
+  assert.equal(toastTitle.textContent, '对话已归档');
+  assert.equal(toastBody.childNodes[0].nodeValue, '可在侧边栏（');
+  assert.equal(toastBody.childNodes[1], filterIcon);
+  assert.equal(toastBody.childNodes[2].nodeValue, '菜单）中查看已归档项。');
+
+  assert.equal(swarmEmptyTitle.textContent, '当前对话中暂无智能体集群');
+  assert.equal(
+    swarmEmptyBody.childNodes[0].nodeValue,
+    '在当前对话中启动的智能体集群会自动显示在这里，包含留言板、成员与 @提及关系图。使用以下指令启动：'
+  );
+  assert.equal(swarmCode.textContent, '/swarm');
+  assert.equal(swarmWatching.textContent, '正在监听智能体集群');
+
+  assert.equal(tooltipEl.textContent, '在本机电脑或远程环境中创建项目。');
+  assert.equal(quotaTooltip.textContent, '当前模型的可用额度即将用尽。');
+  assert.equal(selectFolderLabel.textContent, '选择文件夹');
+  assert.equal(selectResLabel.textContent, '选择资源');
+  assert.equal(addResBtn.textContent, '添加资源');
+  assert.equal(cloudNotice.textContent, '上传的文件和已连接的资源将挂载到你的云端环境中。');
+
+  // 4) Swarm 展开视图与模型额度动态模板检查
+  const t = createDomTranslator(bundle);
+  assert.equal(t.translateText('3 of 5 tasks done').translated, '已完成 3 / 5 项任务');
+  assert.equal(t.translateText('2 waiting on @coordinator').translated, '2 项等待 @coordinator');
+  assert.equal(t.translateText('1 needs you').translated, '1 项待你处理');
+  assert.equal(t.translateText('last seen 5m ago').translated, '5 分钟前在线');
+  assert.equal(t.translateText('Your quota for Gemini 4 has been reached. Switch to another available model to continue.').translated, '你的 Gemini 4 配额已用尽，请切换至其他可用模型继续对话。');
+});
+
+test('Science shelf plugins, More Plugins boxed items, and plugin README detail sections translate cleanly', () => {
+  const dom = createMockDom();
+  const { body, MockElement, MockText } = dom;
+
+  const t = createDomTranslator(bundle);
+
+  // 1) 科学研究（6 个插件名称与卡片描述）
+  assert.equal(t.translateText('Scientific Literature').translated, '科学文献');
+  assert.equal(t.translateText('Structural Biology').translated, '结构生物学');
+  assert.equal(t.translateText('Genomics').translated, '基因组学');
+  assert.equal(t.translateText('Chemistry').translated, '化学');
+  assert.equal(t.translateText('Mass Spectrometry').translated, '质谱分析');
+  assert.equal(
+    t.translateText('Tools to work with molecules, their properties, and the data associated with them.').translated,
+    '用于处理分子结构、理化性质及相关数据的工具集。'
+  );
+
+  // 2) 更多插件红框插件描述与提示词
+  assert.match(
+    t.translateText('Manage Any.do personal tasks, workspace boards and sections, subtasks, reminders, and connected calendar events from your agent.').translated,
+    /Any\.do 个人待办/
+  );
+  assert.match(
+    t.translateText('Export Google Antigravity agent, model, tool, and sub-agent spans through the CoreWeave Forge SDK.').translated,
+    /CoreWeave Forge SDK/
+  );
+  assert.match(
+    t.translateText('Create and edit images with Kling Image 4.0, generate Kling 4.0 and Flash videos with supported HDR settings, reuse Elements, and track tasks.').translated,
+    /Kling Image 4\.0/
+  );
+  assert.match(
+    t.translateText('Search and resolve primary legal sources across 230+ jurisdictions: legislation, case law, and citations, via the Legal Data Hunter MCP.').translated,
+    /230\+ 司法管辖区/
+  );
+  assert.match(
+    t.translateText('Bring Claude, GPT, Muse, Kimi & more into Antigravity. Run a multi-model panel with cross-model reactions, or ask one model for a second opinion.').translated,
+    /多模型联合评审/
+  );
+  assert.match(
+    t.translateText('Direct access to the US state trial court system, enabling legal research and insights on cases, verdicts, judges, attorneys, motions, litigation trends, and more - all grounded and sourced from trial court data and documents.').translated,
+    /美国州级初审法院系统/
+  );
+  assert.equal(t.translateText('Ask mumo what GPT thinks of this plan').translated, '问问 mumo，GPT 对这个方案怎么看');
+
+  // 3) 插件详情页 Readme 章节（含内联链接）翻译且不破坏结构
+  const readmeSec = new MockElement('section', { 'aria-label': 'Readme' });
+  const h2 = new MockElement('h2');
+  h2.appendChild(new MockText('What you can do'));
+  const p = new MockElement('p');
+  p.appendChild(new MockText('Sends each Antigravity agent turn to '));
+  const link = new MockElement('a');
+  link.appendChild(new MockText('CoreWeave Agent Lens'));
+  p.appendChild(link);
+  p.appendChild(new MockText(' as a trace, with its model calls, tool calls, and subagents.'));
+  readmeSec.appendChild(h2);
+  readmeSec.appendChild(p);
+  body.appendChild(readmeSec);
+
+  installDomEngine(dom.win, bundle);
+  assert.equal(readmeSec.getAttribute('aria-label'), '自述说明');
+  assert.equal(h2.textContent, '可执行的操作');
+  assert.equal(p.childNodes[0].nodeValue, '将每轮 Google Antigravity 智能体交互发送至 ');
+  assert.equal(link.textContent, 'CoreWeave Agent Lens');
+  assert.equal(p.childNodes[2].nodeValue, ' 作为一条追踪记录，包含其模型调用、工具调用及子智能体信息。');
+});
+
+test('Subframe cross-world idempotency guard prevents double installation across Isolated/Main worlds and cleans up on disconnect', () => {
+  const dom = createMockDom({ protocol: 'plugin:', hostname: 'swarm-board' });
+  dom.win.top = { mockParent: true };
+  dom.win.parent = dom.win.top;
+
+  const h2 = new dom.MockElement('h2');
+  h2.appendChild(new dom.MockText('No swarm in this conversation'));
+  dom.body.appendChild(h2);
+
+  // 1) 第一次在 Isolated World (win) 安装成功并写入 data-nawe-subframe-active="1"
+  const first = installDomEngine(dom.win, bundle);
+  assert.equal(first.installed, true);
+  assert.equal(dom.doc.documentElement.getAttribute('data-nawe-subframe-active'), '1');
+  assert.equal(h2.textContent, '当前对话中暂无智能体集群');
+
+  // 2) 模拟 Main World 拥有不同 window 包装但共享同一 document 时，必须被跨世界锁安全拦截
+  const secondWin = {
+    document: dom.doc,
+    location: dom.win.location,
+    top: dom.win.top,
+    parent: dom.win.parent,
+    MutationObserver: dom.win.MutationObserver,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const second = installDomEngine(secondWin, bundle);
+  assert.equal(second.installed, false);
+  assert.equal(second.reason, 'already-installed-other-world');
+
+  // 3) 卸载后清理属性，允许后续重新安装
+  first.controller.disconnect();
+  assert.equal(dom.doc.documentElement.getAttribute('data-nawe-subframe-active'), null);
+
+  // 4) 验证 Swarm 运行态补充词条
+  const t = createDomTranslator(bundle);
+  assert.equal(t.translateText('Loading…').translated, '正在加载…');
+  assert.equal(t.translateText('Latest action').translated, '最新动态');
+  assert.equal(t.translateText('In progress').translated, '进行中');
+  assert.equal(t.translateText("Retry narrator's page").translated, '重试加载记录员页面');
+  assert.equal(t.translateText("That link isn't allowed here.").translated, '此处不允许打开该链接。');
+});
+
+
 
 
 

@@ -45,7 +45,7 @@ test('Full lifecycle: clean backup -> patch -> idempotent re-patch -> lossless r
     // 1. 首次打补丁
     const r1 = patcher.applyPatch(
       mock.install,
-      { 'dist/preload.js': 'console.log("preload");\n// nawe v1' },
+      { 'dist/preload.js': 'console.log("preload");\n/* [NAWE-PRELOAD-ENGINE-BEGIN] */\n// nawe v1\n/* [NAWE-PRELOAD-ENGINE-END] */\n' },
       { patchVersion: '0.1.0', isProcessRunning: noRunning }
     );
     assert.equal(r1.ok, true);
@@ -58,7 +58,7 @@ test('Full lifecycle: clean backup -> patch -> idempotent re-patch -> lossless r
     // 2. 重复运行补丁：绝不覆盖原版备份，始终基于干净原版重建
     const r2 = patcher.applyPatch(
       mock.install,
-      { 'dist/preload.js': 'console.log("preload");\n// nawe v2' },
+      { 'dist/preload.js': 'console.log("preload");\n/* [NAWE-PRELOAD-ENGINE-BEGIN] */\n// nawe v2\n/* [NAWE-PRELOAD-ENGINE-END] */\n' },
       { patchVersion: '0.2.0', isProcessRunning: noRunning }
     );
     assert.equal(r2.backupCreated, false);
@@ -125,17 +125,94 @@ test('Official auto-update detection archives new clean version without destroyi
   }
 });
 
-test('Third-party contaminated app.asar is refused as clean original base', () => {
+test('Third-party modified app.asar defaults to compatible .base.bak overlay, while strictClean still refuses', () => {
   const mock = createMockAntigravity({
-    'dist/preload.js': 'const DOM_TRANSLATOR_INJECTION = "汉化";',
+    'dist/preload.js': 'const DOM_TRANSLATOR_INJECTION = "局部汉化";\nconsole.log("other-plugin");',
   });
   try {
     const state = patcher.inspectAsarState(mock.asarPath);
     assert.equal(state.state, 'modified-by-other');
     assert.throws(
-      () => patcher.ensureCleanBackup(mock.install),
+      () => patcher.ensureCleanBackup(mock.install, { strictClean: true }),
       /已被其他第三方工具修改/
     );
+
+    const backupInfo = patcher.ensureCleanBackup(mock.install);
+    assert.equal(backupInfo.coexistingWithOther, true);
+    assert.ok(backupInfo.sourceAsarPath.endsWith('.base.bak'));
+    assert.equal(backupInfo.manifest.cleanOriginal, false);
+
+    const noRunning = () => false;
+    const res = patcher.applyPatch(
+      mock.install,
+      { 'dist/preload.js': asar.readFileText(mock.asarPath, 'dist/preload.js') + '\n/* [NAWE-PRELOAD-ENGINE-BEGIN] */\n// nawe\n/* [NAWE-PRELOAD-ENGINE-END] */\n' },
+      { patchVersion: '2.0.0', isProcessRunning: noRunning, backupInfo }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.coexistingWithOther, true);
+    assert.equal(patcher.inspectAsarState(mock.asarPath).state, 'patched-by-nawe');
+  } finally {
+    mock.cleanup();
+  }
+});
+
+test('Post-patch third-party app.asar modifications survive upgrade and surgical restore, while --factory resets to clean original', () => {
+  const mock = createMockAntigravity();
+  const builder = require('../tools/build-payload');
+  try {
+    const noRunning = () => false;
+    const cleanOrigHash = asar.sha256File(mock.asarPath);
+
+    // 1. 在纯净客户端上安装本工具 v2.0.0
+    const mods1 = builder.buildModifications(mock.asarPath, { version: '2.0.0' });
+    const r1 = patcher.applyPatch(mock.install, mods1, {
+      patchVersion: '2.0.0',
+      isProcessRunning: noRunning,
+    });
+    assert.equal(r1.ok, true);
+
+    // 2. 模拟用户在汉化后又安装了第三方功能插件（增量修改了 main.js / preload.js 并新增插件文件）
+    const curMain = asar.readFileText(mock.asarPath, 'dist/main.js');
+    const curPreload = asar.readFileText(mock.asarPath, 'dist/preload.js');
+    asar.patchAsar(mock.asarPath, mock.asarPath + '.3p', {
+      'dist/main.js': curMain + '\n// third-party-main-addon\n',
+      'dist/preload.js': curPreload + '\n// third-party-preload-addon\n',
+      'dist/third-party-addon.js': 'exports.addon = true;',
+    });
+    fs.renameSync(mock.asarPath + '.3p', mock.asarPath);
+
+    // 3. 升级重装本汉化 -> 应走手术刀剥离再重注，完整保留第三方插件
+    const backupUpgrade = patcher.ensureCleanBackup(mock.install);
+    assert.equal(backupUpgrade.surgicalUpgrade, true);
+    assert.equal(backupUpgrade.coexistingWithOther, true);
+    const mods2 = builder.buildModifications(backupUpgrade.sourceAsarPath, { version: '2.0.1' });
+    const r2 = patcher.applyPatch(mock.install, mods2, {
+      patchVersion: '2.0.1',
+      isProcessRunning: noRunning,
+      backupInfo: backupUpgrade,
+    });
+    assert.equal(r2.surgicalUpgrade, true);
+    assert.ok(asar.readFileText(mock.asarPath, 'dist/third-party-addon.js'));
+    assert.ok(asar.readFileText(mock.asarPath, 'dist/main.js').includes('// third-party-main-addon'));
+    assert.ok(asar.readFileText(mock.asarPath, 'dist/preload.js').includes('// third-party-preload-addon'));
+
+    // 4. 默认 restore -> 还原回保留了第三方插件的兼容基底（或手术刀剥离），第三方插件完好保留
+    const rrSurgical = patcher.restoreOriginal(mock.install, { isProcessRunning: noRunning });
+    assert.equal(rrSurgical.ok, true);
+    assert.equal(asar.readFileText(mock.asarPath, 'dist/nawe-main-hook.js'), null);
+    assert.equal(asar.readFileText(mock.asarPath, '.nawe-meta.json'), null);
+    assert.equal(asar.readFileText(mock.asarPath, 'dist/main.js').includes('NAWE-MAIN-HOOK-BEGIN'), false);
+    assert.ok(asar.readFileText(mock.asarPath, 'dist/main.js').includes('// third-party-main-addon'));
+    assert.ok(asar.readFileText(mock.asarPath, 'dist/third-party-addon.js'));
+
+    // 5. --factory 强制整包恢复官方纯净原版
+    const rrFactory = patcher.restoreOriginal(mock.install, {
+      isProcessRunning: noRunning,
+      factory: true,
+    });
+    assert.equal(rrFactory.ok, true);
+    assert.equal(rrFactory.surgicalRestore, false);
+    assert.equal(asar.sha256File(mock.asarPath), cleanOrigHash);
   } finally {
     mock.cleanup();
   }
@@ -182,12 +259,12 @@ test('Running/locked client triggers two-stage safe staging without mutating liv
     const v104Asar = path.join(mock.root, 'v104.asar');
     asar.createAsarFromMap({
       'dist/preload.js': '/* [NAWE-PRELOAD-ENGINE-BEGIN] */',
-      '.nawe-meta.json': JSON.stringify({ patchVersion: '1.0.4' }),
+      '.nawe-meta.json': JSON.stringify({ project: 'not-a-word-of-english', patchVersion: '1.0.4' }),
     }, v104Asar);
     const v105Asar = path.join(mock.root, 'v105.asar');
     asar.createAsarFromMap({
       'dist/preload.js': '/* [NAWE-PRELOAD-ENGINE-BEGIN] */',
-      '.nawe-meta.json': JSON.stringify({ patchVersion: '1.0.5' }),
+      '.nawe-meta.json': JSON.stringify({ project: 'not-a-word-of-english', patchVersion: '1.0.5' }),
     }, v105Asar);
     assert.equal(patcher.hasInAppSwapWatcher(v104Asar), false);
     assert.equal(patcher.hasInAppSwapWatcher(v105Asar), true);

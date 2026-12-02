@@ -18,6 +18,7 @@ const path = require('path');
 const os = require('os');
 const { execFileSync, spawn } = require('child_process');
 const asar = require('./asar-lite');
+const builder = require('./build-payload');
 
 const BACKUP_DIR_NAME = '.nawe-backups';
 const MANIFEST_NAME = 'manifest.json';
@@ -160,18 +161,41 @@ function inspectAsarState(asarPath) {
   const size = fs.statSync(asarPath).size;
 
   let naweMeta = null;
+  let hasForeignMeta = false;
   const metaText = asar.readFileText(asarPath, META_ENTRY_PATH);
   if (metaText) {
     try {
-      naweMeta = JSON.parse(metaText);
+      const parsedMeta = JSON.parse(metaText);
+      if (parsedMeta && parsedMeta.project === 'not-a-word-of-english') {
+        naweMeta = parsedMeta;
+      } else {
+        hasForeignMeta = true;
+      }
     } catch (_) {
-      naweMeta = { parseError: true };
+      hasForeignMeta = true;
     }
   }
 
-  // 检查是否含有第三方汉化痕迹（仅在无 .nawe-meta.json 时做检查）
+  let hasNaweMarkers = false;
+  if (naweMeta) {
+    const mainTxt = asar.readFileText(asarPath, 'dist/main.js') || '';
+    const preloadTxt = asar.readFileText(asarPath, 'dist/preload.js') || '';
+    hasNaweMarkers =
+      mainTxt.includes('/* [NAWE-MAIN-HOOK-BEGIN] */') ||
+      preloadTxt.includes('/* [NAWE-PRELOAD-ENGINE-BEGIN] */') ||
+      Boolean(asar.readFileText(asarPath, 'dist/nawe-main-hook.js'));
+    if (!hasNaweMarkers) {
+      naweMeta = null;
+      hasForeignMeta = true;
+    }
+  }
+
+  // 检查是否含有第三方修改痕迹（仅在非本工具补丁时检查）
   const thirdPartySignals = [];
   if (!naweMeta) {
+    if (hasForeignMeta) {
+      thirdPartySignals.push('.nawe-meta.json 非本工具生成');
+    }
     const probeFiles = ['dist/preload.js', 'dist/main.js', 'dist/menu.js', 'dist/tray.js'];
     for (const rel of probeFiles) {
       const txt = asar.readFileText(asarPath, rel);
@@ -182,7 +206,7 @@ function inspectAsarState(asarPath) {
         }
       }
       if (/[\u4e00-\u9fa5]/.test(txt)) {
-        thirdPartySignals.push(`${rel} 包含中文字符（疑似已被其他工具修改）`);
+        thirdPartySignals.push(`${rel} 包含中文字符（疑似已有其他扩展修改）`);
       }
     }
   }
@@ -225,34 +249,82 @@ function writeManifest(manifestPath, data) {
  *
  * 绝不允许用已汉化版覆盖原版备份！
  */
-function ensureCleanBackup(installInfo, { allowThirdPartyBase = false } = {}) {
+function ensureCleanBackup(installInfo, { strictClean = false, resetClean = false } = {}) {
   const current = inspectAsarState(installInfo.asarPath);
   const existingManifest = readManifest(installInfo.manifestPath);
 
-  // 情况 1：当前 app.asar 是本项目已经汉化过的版本 -> 复用已有官方原版备份作为基底
+  // 情况 1：当前 app.asar 是本项目已经汉化过的版本
   if (current.state === 'patched-by-nawe') {
-    if (!existingManifest || !existingManifest.originalBackupFile || !fs.existsSync(existingManifest.originalBackupFile)) {
-      throw new Error(
-        '当前 app.asar 已是本工具汉化版，但找不到对应的原版备份文件，无法安全重打补丁。请先重装官方原版 Antigravity。'
-      );
+    const hasValidOriginalBackup =
+      existingManifest &&
+      existingManifest.originalBackupFile &&
+      fs.existsSync(existingManifest.originalBackupFile);
+
+    if (resetClean && hasValidOriginalBackup) {
+      const backupHash = asar.sha256File(existingManifest.originalBackupFile);
+      if (backupHash !== existingManifest.originalHash) {
+        throw new Error(
+          `原版备份校验失败（SHA-256 不匹配）！为保障安全已中止操作。备份路径: ${existingManifest.originalBackupFile}`
+        );
+      }
+      return {
+        sourceAsarPath: existingManifest.originalBackupFile,
+        originalHash: existingManifest.originalHash,
+        manifest: existingManifest,
+        backupCreated: false,
+        currentState: current,
+        coexistingWithOther: existingManifest.cleanOriginal === false,
+      };
     }
-    const backupHash = asar.sha256File(existingManifest.originalBackupFile);
-    if (backupHash !== existingManifest.originalHash) {
-      throw new Error(
-        `原版备份校验失败（SHA-256 不匹配）！为保障安全已中止操作。备份路径: ${existingManifest.originalBackupFile}`
-      );
+
+    // 无人动过已汉化包 -> 直接复用已有原版/兼容基底备份重打
+    if (
+      hasValidOriginalBackup &&
+      existingManifest.lastPatchedHash &&
+      current.hash === existingManifest.lastPatchedHash
+    ) {
+      const backupHash = asar.sha256File(existingManifest.originalBackupFile);
+      if (backupHash !== existingManifest.originalHash) {
+        throw new Error(
+          `原版备份校验失败（SHA-256 不匹配）！为保障安全已中止操作。备份路径: ${existingManifest.originalBackupFile}`
+        );
+      }
+      return {
+        sourceAsarPath: existingManifest.originalBackupFile,
+        originalHash: existingManifest.originalHash,
+        manifest: existingManifest,
+        backupCreated: false,
+        currentState: current,
+        coexistingWithOther: existingManifest.cleanOriginal === false,
+      };
     }
+
+    // 汉化后又有第三方插件修改了 app.asar（或备份缺失）-> 手术刀式剥离旧版 NAWE 并保留第三方改动
+    fs.mkdirSync(installInfo.backupDir, { recursive: true });
+    const stripMods = builder.buildStripModifications(installInfo.asarPath);
+    const tmpStripped = path.join(installInfo.backupDir, `app.asar.stripped.tmp.${process.pid}`);
+    const strippedPack = asar.patchAsar(installInfo.asarPath, tmpStripped, stripMods);
+    const strippedHash = strippedPack.sha256;
+    const baseFilePath = path.join(installInfo.backupDir, `app.asar.${strippedHash.slice(0, 12)}.base.bak`);
+    if (!fs.existsSync(baseFilePath)) {
+      fs.renameSync(tmpStripped, baseFilePath);
+    } else {
+      try { fs.unlinkSync(tmpStripped); } catch (_) {}
+    }
+
     return {
-      sourceAsarPath: existingManifest.originalBackupFile,
-      originalHash: existingManifest.originalHash,
+      sourceAsarPath: baseFilePath,
+      originalHash: strippedHash,
       manifest: existingManifest,
       backupCreated: false,
+      surgicalUpgrade: true,
+      coexistingWithOther: true,
       currentState: current,
     };
   }
 
-  // 情况 2：当前 app.asar 被其他第三方工具修改过
-  if (current.state === 'modified-by-other' && !allowThirdPartyBase) {
+  // 情况 2：当前 app.asar 被其他第三方插件修改过（默认兼容放行，仅显式 strictClean 时拒绝）
+  if (current.state === 'modified-by-other' && strictClean) {
     const details = current.thirdPartySignals.slice(0, 4).join('；');
     throw new Error(
       `检测到当前 app.asar 已被其他第三方工具修改，为避免覆盖原版或叠加冲突已中止操作。\n` +
@@ -261,15 +333,17 @@ function ensureCleanBackup(installInfo, { allowThirdPartyBase = false } = {}) {
     );
   }
 
-  // 情况 3：当前 app.asar 是纯净官方原版（首次安装，或官方刚刚自动更新到了新版）
+  // 情况 3：当前 app.asar 是纯净官方原版（.orig.bak），或含第三方插件的兼容基底（.base.bak）
   fs.mkdirSync(installInfo.backupDir, { recursive: true });
+  const isCleanOfficial = current.state === 'clean-official';
   const shortHash = current.hash.slice(0, 12);
-  const backupFileName = `app.asar.${shortHash}.orig.bak`;
+  const backupFileName = isCleanOfficial
+    ? `app.asar.${shortHash}.orig.bak`
+    : `app.asar.${shortHash}.base.bak`;
   const backupFilePath = path.join(installInfo.backupDir, backupFileName);
 
   let backupCreated = false;
   if (!fs.existsSync(backupFilePath)) {
-    // 原子复制原版到不可变备份路径
     const tmpBak = `${backupFilePath}.tmp.${process.pid}`;
     fs.copyFileSync(installInfo.asarPath, tmpBak);
     const copiedHash = asar.sha256File(tmpBak);
@@ -280,7 +354,6 @@ function ensureCleanBackup(installInfo, { allowThirdPartyBase = false } = {}) {
     fs.renameSync(tmpBak, backupFilePath);
     backupCreated = true;
   } else {
-    // 校验已存在的同哈希备份是否完整
     const verifiedHash = asar.sha256File(backupFilePath);
     if (verifiedHash !== current.hash) {
       throw new Error(`已有原版备份文件完整性异常: ${backupFilePath}`);
@@ -296,20 +369,29 @@ function ensureCleanBackup(installInfo, { allowThirdPartyBase = false } = {}) {
       runtimeVersion: installInfo.runtimeVersion,
       originalHash: current.hash,
       backupFile: backupFilePath,
-      cleanOriginal: current.state === 'clean-official',
+      cleanOriginal: isCleanOfficial,
       at: now,
     });
   }
 
+  const cleanOriginalBackupFile = isCleanOfficial
+    ? backupFilePath
+    : existingManifest?.cleanOriginalBackupFile || null;
+  const cleanOriginalHash = isCleanOfficial
+    ? current.hash
+    : existingManifest?.cleanOriginalHash || null;
+
   const nextManifest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     project: 'not-a-word-of-english',
     asarPath: installInfo.asarPath,
     appVersion: installInfo.appVersion,
     runtimeVersion: installInfo.runtimeVersion,
     originalHash: current.hash,
     originalBackupFile: backupFilePath,
-    cleanOriginal: current.state === 'clean-official',
+    cleanOriginal: isCleanOfficial,
+    cleanOriginalBackupFile,
+    cleanOriginalHash,
     updatedAt: now,
     history,
   };
@@ -320,6 +402,7 @@ function ensureCleanBackup(installInfo, { allowThirdPartyBase = false } = {}) {
     originalHash: current.hash,
     manifest: nextManifest,
     backupCreated,
+    coexistingWithOther: !isCleanOfficial,
     currentState: current,
   };
 }
@@ -642,9 +725,11 @@ function commitAsarSwap(installInfo, stagedFile, {
  */
 function applyPatch(installInfo, modifications, options = {}) {
   const {
-    patchVersion = '0.1.0',
+    patchVersion = '2.0.0',
     dryRun = false,
-    allowThirdPartyBase = false,
+    strictClean = false,
+    resetClean = false,
+    backupInfo: providedBackupInfo = null,
     launchSwapOnLock = false,
     swapLaunchMode,
     autoRestart = true,
@@ -654,7 +739,8 @@ function applyPatch(installInfo, modifications, options = {}) {
   } = options;
 
   const inAppWatcherActive = !simulateLocked && hasInAppSwapWatcher(installInfo.asarPath);
-  const backupInfo = ensureCleanBackup(installInfo, { allowThirdPartyBase });
+  const backupInfo =
+    providedBackupInfo || ensureCleanBackup(installInfo, { strictClean, resetClean });
 
   const modMap = new Map(modifications instanceof Map ? modifications : Object.entries(modifications));
   const metaPayload = {
@@ -697,7 +783,19 @@ function applyPatch(installInfo, modifications, options = {}) {
     isProcessRunning,
   });
 
-  const manifest = readManifest(installInfo.manifestPath) || backupInfo.manifest;
+  const manifest = readManifest(installInfo.manifestPath) || backupInfo.manifest || {
+    schemaVersion: 2,
+    project: 'not-a-word-of-english',
+    asarPath: installInfo.asarPath,
+    originalHash: backupInfo.originalHash,
+    originalBackupFile: backupInfo.sourceAsarPath,
+    cleanOriginal: false,
+  };
+  if (backupInfo.surgicalUpgrade) {
+    manifest.originalBackupFile = backupInfo.sourceAsarPath;
+    manifest.originalHash = backupInfo.originalHash;
+    manifest.cleanOriginal = false;
+  }
   manifest.lastPatchedHash = packResult.sha256;
   manifest.lastPatchedAt = metaPayload.patchedAt;
   manifest.patchVersion = patchVersion;
@@ -711,6 +809,8 @@ function applyPatch(installInfo, modifications, options = {}) {
     originalHash: backupInfo.originalHash,
     backupFile: backupInfo.sourceAsarPath,
     backupCreated: backupInfo.backupCreated,
+    surgicalUpgrade: Boolean(backupInfo.surgicalUpgrade),
+    coexistingWithOther: Boolean(backupInfo.coexistingWithOther),
     modifiedFiles: metaPayload.modifiedFiles,
   };
 }
@@ -855,44 +955,96 @@ function restoreOriginal(installInfo, options = {}) {
     autoRestart = true,
     allowExternalSpawn = false,
     simulateLocked = false,
+    factory = false,
     isProcessRunning = isAntigravityRunning,
   } = options;
 
   const inAppWatcherActive = !simulateLocked && hasInAppSwapWatcher(installInfo.asarPath);
-
+  const current = inspectAsarState(installInfo.asarPath);
   const manifest = readManifest(installInfo.manifestPath);
-  if (!manifest || !manifest.originalBackupFile || !fs.existsSync(manifest.originalBackupFile)) {
+
+  const hasValidOriginalBackup = Boolean(
+    manifest && manifest.originalBackupFile && fs.existsSync(manifest.originalBackupFile)
+  );
+  const hasThirdPartyChangesAfterPatch =
+    current.state === 'patched-by-nawe' &&
+    (!manifest || !manifest.lastPatchedHash || current.hash !== manifest.lastPatchedHash || !hasValidOriginalBackup);
+
+  // 若汉化后又安装了其他插件，默认执行手术刀式剥离还原（仅移除本汉化，保留其他插件）
+  if (!factory && hasThirdPartyChangesAfterPatch) {
+    fs.mkdirSync(installInfo.backupDir, { recursive: true });
+    const stripMods = builder.buildStripModifications(installInfo.asarPath);
+    const stagedRestorePath = path.join(installInfo.backupDir, STAGED_ASAR_NAME);
+    const packRes = asar.patchAsar(installInfo.asarPath, stagedRestorePath, stripMods);
+
+    const swapResult = commitAsarSwap(installInfo, stagedRestorePath, {
+      backupFile: hasValidOriginalBackup ? manifest.originalBackupFile : null,
+      actionLabel: '汉化补丁卸载',
+      launchSwapOnLock,
+      swapLaunchMode,
+      autoRestart,
+      inAppWatcherActive,
+      allowExternalSpawn,
+      simulateLocked,
+      isProcessRunning,
+    });
+
+    if (manifest) {
+      manifest.lastRestoredAt = new Date().toISOString();
+      writeManifest(installInfo.manifestPath, manifest);
+    }
+
+    return {
+      ok: true,
+      alreadyOriginal: false,
+      surgicalRestore: true,
+      ...swapResult,
+      originalHash: packRes.sha256,
+      backupFile: null,
+    };
+  }
+
+  const targetBackupFile =
+    factory && manifest && manifest.cleanOriginalBackupFile && fs.existsSync(manifest.cleanOriginalBackupFile)
+      ? manifest.cleanOriginalBackupFile
+      : manifest && manifest.originalBackupFile;
+  const targetExpectedHash =
+    factory && manifest && manifest.cleanOriginalBackupFile && fs.existsSync(manifest.cleanOriginalBackupFile)
+      ? manifest.cleanOriginalHash
+      : manifest && manifest.originalHash;
+
+  if (!manifest || !targetBackupFile || !fs.existsSync(targetBackupFile)) {
     throw new Error(
       `未找到本工具创建的原版备份清单（${installInfo.manifestPath}）。如果你尚未运行过本工具，当前可能已是原版。`
     );
   }
 
-  const backupHash = asar.sha256File(manifest.originalBackupFile);
-  if (backupHash !== manifest.originalHash) {
+  const backupHash = asar.sha256File(targetBackupFile);
+  if (backupHash !== targetExpectedHash) {
     throw new Error(
-      `备份文件 SHA-256 校验未通过（期望 ${manifest.originalHash}，实际 ${backupHash}），已中止还原以防损坏！`
+      `备份文件 SHA-256 校验未通过（期望 ${targetExpectedHash}，实际 ${backupHash}），已中止还原以防损坏！`
     );
   }
 
   // 对备份文件再做一次完整 ASAR 结构校验
-  asar.verifyAsar(manifest.originalBackupFile, { checkIntegrity: true });
+  asar.verifyAsar(targetBackupFile, { checkIntegrity: true });
 
   const currentHash = asar.sha256File(installInfo.asarPath);
-  if (currentHash === manifest.originalHash) {
+  if (currentHash === targetExpectedHash) {
     return {
       ok: true,
       alreadyOriginal: true,
       mode: 'no-op',
-      originalHash: manifest.originalHash,
+      originalHash: targetExpectedHash,
     };
   }
 
   // 先把已校验的原版复制到 staged 文件（永不移动/销毁原版备份文件本身！）
   const stagedRestorePath = path.join(installInfo.backupDir, STAGED_ASAR_NAME);
-  fs.copyFileSync(manifest.originalBackupFile, stagedRestorePath);
+  fs.copyFileSync(targetBackupFile, stagedRestorePath);
 
   const swapResult = commitAsarSwap(installInfo, stagedRestorePath, {
-    backupFile: manifest.originalBackupFile,
+    backupFile: targetBackupFile,
     actionLabel: '官方原版还原',
     launchSwapOnLock,
     swapLaunchMode,
@@ -909,9 +1061,10 @@ function restoreOriginal(installInfo, options = {}) {
   return {
     ok: true,
     alreadyOriginal: false,
+    surgicalRestore: false,
     ...swapResult,
-    originalHash: manifest.originalHash,
-    backupFile: manifest.originalBackupFile,
+    originalHash: targetExpectedHash,
+    backupFile: targetBackupFile,
   };
 }
 

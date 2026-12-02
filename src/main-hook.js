@@ -13,9 +13,9 @@
  * 3. Tray.prototype.setContextMenu：
  *    自动拦截系统托盘菜单与动态智能体数量刷新（"3 agents running" -> "3 个智能体运行中"），
  *    同时保持 WSL 发行版名称等未知专有名词原样不动。
- * 4. dialog.showMessageBox / showMessageBoxSync：
- *    只翻译展示文案字段（title / message / detail / buttons / checkboxLabel），
- *    严格保持 buttons 数组顺序与长度 1:1 不变；对退出确认与高风险弹窗强制保留英文双语对照。
+// 4. dialog.showMessageBox / showMessageBoxSync：
+//    只翻译展示文案字段（title / message / detail / buttons / checkboxLabel），
+//    严格保持 buttons 数组顺序与长度 1:1 不变。
  * 5. 全局异常隔离：任何内部错误都会静默回退到官方原生调用，绝不阻塞软件启动。
  */
 
@@ -89,10 +89,6 @@ const ROLE_DEFAULT_LABELS = {
   quit: 'Quit',
 };
 
-// 识别潜在高风险/确认型系统弹窗关键词（此类弹窗若未收录在词库中，坚决保持英文原样或双语对照）
-const HIGH_RISK_DIALOG_RE =
-  /\b(quit|exit|delete|remove|erase|format|permission|sandbox|bypass|execute|shell|command|certificate|security|trust|admin|elevate|overwrite|reset)\b/i;
-
 function compilePatterns(list) {
   const out = [];
   if (!Array.isArray(list)) return out;
@@ -163,14 +159,6 @@ function createNativeTranslator(dict) {
     const norm = normalizeNativeText(k).toLowerCase();
     if (norm && !dialogNorm.has(norm)) dialogNorm.set(norm, { origKey: k, value: v });
   }
-  const dialogBilingual = new Map(
-    Object.entries((safeDict.dialogs && safeDict.dialogs.bilingualConfirm) || {})
-  );
-  const dialogBilingualNorm = new Map();
-  for (const [k, v] of dialogBilingual.entries()) {
-    const norm = normalizeNativeText(k).toLowerCase();
-    if (norm && !dialogBilingualNorm.has(norm)) dialogBilingualNorm.set(norm, v);
-  }
   const dialogPatterns = compilePatterns(safeDict.dialogs && safeDict.dialogs.patterns);
 
   /**
@@ -214,39 +202,25 @@ function createNativeTranslator(dict) {
     return raw;
   }
 
-  function translateDialogText(raw, { preferBilingual = false } = {}) {
+  function translateDialogText(raw) {
     if (typeof raw !== 'string' || !raw.trim()) return raw;
     if (/[\u4e00-\u9fa5]/.test(raw)) return raw;
 
     const trimmed = raw.trim();
-    if (dialogBilingual.has(trimmed)) {
-      return dialogBilingual.get(trimmed);
+    if (dialogExact.has(trimmed)) {
+      return dialogExact.get(trimmed);
     }
     const norm = normalizeNativeText(trimmed);
     const normLow = norm.toLowerCase();
-    if (dialogBilingualNorm.has(normLow)) {
-      return dialogBilingualNorm.get(normLow);
-    }
-    if (dialogExact.has(trimmed)) {
-      const zh = dialogExact.get(trimmed);
-      return preferBilingual && HIGH_RISK_DIALOG_RE.test(trimmed) ? `${zh} (${trimmed})` : zh;
-    }
     if (dialogNorm.has(normLow)) {
-      const hit = dialogNorm.get(normLow);
-      return preferBilingual && HIGH_RISK_DIALOG_RE.test(trimmed) ? `${hit.value} (${trimmed})` : hit.value;
+      return dialogNorm.get(normLow).value;
     }
     for (const rule of dialogPatterns) {
       if (rule.regex.test(trimmed)) {
-        const zh = trimmed.replace(rule.regex, rule.replacement);
-        return preferBilingual && HIGH_RISK_DIALOG_RE.test(trimmed)
-          ? `${zh}\n(${trimmed})`
-          : zh;
+        return trimmed.replace(rule.regex, rule.replacement);
       }
       if (norm !== trimmed && rule.regex.test(norm)) {
-        const zh = norm.replace(rule.regex, rule.replacement);
-        return preferBilingual && HIGH_RISK_DIALOG_RE.test(trimmed)
-          ? `${zh}\n(${trimmed})`
-          : zh;
+        return norm.replace(rule.regex, rule.replacement);
       }
     }
     return raw;
@@ -254,29 +228,25 @@ function createNativeTranslator(dict) {
 
   function translateDialogOptions(options) {
     if (!options || typeof options !== 'object') return options;
-    const combinedText = `${options.title || ''} ${options.message || ''} ${options.detail || ''}`;
-    const isHighRisk = HIGH_RISK_DIALOG_RE.test(combinedText);
 
     // 浅拷贝，绝不修改调用方原始 options 对象
     const next = { ...options };
     if (typeof next.title === 'string') {
-      next.title = translateDialogText(next.title, { preferBilingual: isHighRisk });
+      next.title = translateDialogText(next.title);
     }
     if (typeof next.message === 'string') {
-      next.message = translateDialogText(next.message, { preferBilingual: isHighRisk });
+      next.message = translateDialogText(next.message);
     }
     if (typeof next.detail === 'string') {
-      next.detail = translateDialogText(next.detail, { preferBilingual: isHighRisk });
+      next.detail = translateDialogText(next.detail);
     }
     if (typeof next.checkboxLabel === 'string') {
-      next.checkboxLabel = translateDialogText(next.checkboxLabel, { preferBilingual: isHighRisk });
+      next.checkboxLabel = translateDialogText(next.checkboxLabel);
     }
     // 严格保持 buttons 数组长度与索引顺序 1:1 不变
     if (Array.isArray(next.buttons)) {
       next.buttons = next.buttons.map((btn) =>
-        typeof btn === 'string'
-          ? translateDialogText(btn, { preferBilingual: isHighRisk })
-          : btn
+        typeof btn === 'string' ? translateDialogText(btn) : btn
       );
     }
     return next;
@@ -289,13 +259,13 @@ function createNativeTranslator(dict) {
     if (!options || typeof options !== 'object') return options;
     const next = { ...options };
     if (typeof next.title === 'string') {
-      next.title = translateDialogText(next.title, { preferBilingual: false });
+      next.title = translateDialogText(next.title);
     }
     if (typeof next.buttonLabel === 'string') {
-      next.buttonLabel = translateDialogText(next.buttonLabel, { preferBilingual: false });
+      next.buttonLabel = translateDialogText(next.buttonLabel);
     }
     if (typeof next.message === 'string') {
-      next.message = translateDialogText(next.message, { preferBilingual: false });
+      next.message = translateDialogText(next.message);
     }
     return next;
   }
@@ -551,77 +521,238 @@ function createSidecarPayloadGetter(options = {}) {
   };
 }
 
-function wrapPluginProtocolHandler(origHandler, getPayload) {
-  if (typeof origHandler !== 'function') return origHandler;
-  return async function nawePluginProtocolHandler(request, ...rest) {
-    let isPreload = false;
-    try {
-      if (request && typeof request.url === 'string' && request.url.startsWith('plugin://')) {
-        isPreload = new URL(request.url).pathname === '/preload.js';
-      }
-    } catch (_) {}
+const registeredFramePreloadSessions = new WeakSet();
 
-    const res = await origHandler.call(this, request, ...rest);
-    if (!isPreload || !res || res.status !== 200 || typeof res.text !== 'function') {
-      return res;
+function recordSidecarAuthorities(authorities, knownOrigins) {
+  if (!knownOrigins || !authorities) return;
+  const seen = new WeakSet();
+  const visit = (val) => {
+    if (!val) return;
+    if (typeof val === 'string') {
+      if (!/^https?:\/\//i.test(val)) return;
+      try {
+        const parsed = new URL(val);
+        const host = String(parsed.hostname || '').toLowerCase();
+        if (host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]') {
+          const portPart = parsed.port ? `:${parsed.port}` : '';
+          knownOrigins.add(parsed.origin);
+          knownOrigins.add(`${parsed.protocol}//127.0.0.1${portPart}`);
+          knownOrigins.add(`${parsed.protocol}//localhost${portPart}`);
+        }
+      } catch (_) {}
+      return;
     }
+    if (typeof val === 'object') {
+      if (seen.has(val)) return;
+      seen.add(val);
+      if (Array.isArray(val)) {
+        for (const item of val) visit(item);
+      } else {
+        for (const v of Object.values(val)) visit(v);
+      }
+    }
+  };
+  visit(authorities);
+}
 
-    const payload = typeof getPayload === 'function' ? getPayload() : '';
-    if (!payload) return res;
-
+function isDirectSidecarUrl(url, knownOrigins) {
+  if (typeof url !== 'string' || !url) return false;
+  if (url.startsWith('plugin://')) return true;
+  if (knownOrigins && knownOrigins.size > 0 && /^https?:\/\//i.test(url)) {
     try {
-      const origJs = await res.text();
-      const body = origJs.includes('/* [NAWE-PRELOAD-ENGINE-BEGIN] */')
-        ? origJs
-        : `${origJs}\n${payload}`;
-      const headers = new Headers(res.headers);
+      const parsed = new URL(url);
+      return knownOrigins.has(parsed.origin);
+    } catch (_) {}
+  }
+  return false;
+}
+
+function isLoopbackCandidateUrl(url) {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    const host = String(parsed.hostname || '').toLowerCase();
+    return host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function isPluginSidecarUrl(url, knownOrigins) {
+  return isDirectSidecarUrl(url, knownOrigins);
+}
+
+function getHeaderCaseInsensitive(headers, targetName) {
+  if (!headers) return '';
+  try {
+    if (typeof headers.get === 'function') {
+      return String(headers.get(targetName) || '');
+    }
+    if (typeof headers === 'object') {
+      const lower = targetName.toLowerCase();
+      for (const [k, v] of Object.entries(headers)) {
+        if (String(k).toLowerCase() === lower) {
+          return Array.isArray(v) ? v.join('; ') : String(v || '');
+        }
+      }
+    }
+  } catch (_) {}
+  return '';
+}
+
+function hasStrictScriptCsp(headers) {
+  const csp = getHeaderCaseInsensitive(headers, 'content-security-policy');
+  if (!csp) return false;
+  return /(?:script-src|default-src)[^;]*(?:'sha(?:256|384|512)-|'nonce-)/i.test(csp);
+}
+
+function wrapPluginProtocolHandler(handler, getPayload) {
+  if (typeof handler !== 'function') return handler;
+  return async function nawePluginProtocolHandler(request, ...rest) {
+    const response = await handler.call(this, request, ...rest);
+    try {
+      const reqUrl = request && typeof request === 'object' ? request.url : request;
+      if (typeof reqUrl !== 'string') return response;
+      const parsed = new URL(reqUrl);
+      if (
+        parsed.protocol !== 'plugin:' ||
+        parsed.pathname !== '/preload.js' ||
+        !response ||
+        response.status !== 200 ||
+        typeof response.text !== 'function' ||
+        hasStrictScriptCsp(response.headers)
+      ) {
+        return response;
+      }
+      const payload = typeof getPayload === 'function' ? getPayload() : '';
+      if (!payload) return response;
+
+      const origText = await response.text();
+      const headers = new Headers(response.headers || undefined);
       headers.delete('content-length');
-      return new Response(body, {
-        status: res.status,
-        statusText: res.statusText,
-        headers,
-      });
+      headers.delete('transfer-encoding');
+      headers.delete('content-encoding');
+      headers.delete('connection');
+      headers.delete('keep-alive');
+      headers.delete('etag');
+      headers.delete('last-modified');
+      headers.set('cache-control', 'no-store');
+      headers.set('content-type', 'text/javascript; charset=utf-8');
+      try {
+        if (origText.includes('[NAWE-PRELOAD-ENGINE-BEGIN]')) {
+          return new Response(origText, {
+            status: response.status,
+            statusText: response.statusText,
+            headers,
+          });
+        }
+        const combined = `${origText}\n;\n${payload}\n`;
+        return new Response(combined, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        });
+      } catch (_) {
+        return new Response(origText, {
+          status: response.status || 200,
+          statusText: response.statusText,
+          headers,
+        });
+      }
     } catch (_) {
-      return res;
+      return response;
     }
   };
 }
 
-const LOCAL_SIDECAR_HTTP_RE = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]|::1)(?::\d+)?(?:\/|$)/i;
-const registeredFramePreloadSessions = new WeakSet();
-
-function isLocalSidecarUrl(url) {
-  return typeof url === 'string' && (url.startsWith('plugin://') || LOCAL_SIDECAR_HTTP_RE.test(url));
+function wrapSessionPluginProtocol(targetSession, getPayload) {
+  try {
+    if (
+      !targetSession ||
+      !targetSession.protocol ||
+      typeof targetSession.protocol.handle !== 'function' ||
+      targetSession.protocol.__naweProtoWrapped__
+    ) {
+      return false;
+    }
+    const proto = targetSession.protocol;
+    const origHandle = proto.handle.bind(proto);
+    const wrapped = function naweSessionProtocolHandle(scheme, handler) {
+      if (scheme === 'plugin' && typeof handler === 'function') {
+        return origHandle(scheme, wrapPluginProtocolHandler(handler, getPayload));
+      }
+      return origHandle(scheme, handler);
+    };
+    const ok = safeOverride(proto, 'handle', wrapped);
+    if (ok) {
+      try {
+        Object.defineProperty(proto, '__naweProtoWrapped__', { value: true, enumerable: false });
+      } catch (_) {}
+    }
+    return ok;
+  } catch (_) {
+    return false;
+  }
 }
 
-function registerDefaultSessionFramePreload(electron, options = {}) {
+function registerSessionFramePreload(targetSession, framePreloadPath, preloadState, getPayload) {
+  let did = false;
+  if (wrapSessionPluginProtocol(targetSession, getPayload)) {
+    did = true;
+  }
   try {
     const fs = require('fs');
+    if (
+      targetSession &&
+      typeof targetSession === 'object' &&
+      !registeredFramePreloadSessions.has(targetSession) &&
+      typeof targetSession.registerPreloadScript === 'function' &&
+      fs.existsSync(framePreloadPath)
+    ) {
+      registeredFramePreloadSessions.add(targetSession);
+      try {
+        targetSession.registerPreloadScript({
+          id: 'nawe-frame-preload',
+          type: 'frame',
+          filePath: framePreloadPath,
+        });
+      } catch (_) {
+        targetSession.registerPreloadScript({
+          type: 'frame',
+          filePath: framePreloadPath,
+        });
+      }
+      if (preloadState) preloadState.registered = true;
+      did = true;
+    }
+  } catch (_) {}
+  return did;
+}
+
+function registerDefaultSessionFramePreload(
+  electron,
+  options = {},
+  preloadState = { registered: false },
+  getPayload = null
+) {
+  try {
     const path = require('path');
     const framePreloadPath = options.framePreloadPath || path.join(__dirname, 'nawe-frame-preload.js');
 
     const doRegister = () => {
-      try {
-        const defaultSession = electron && electron.session && electron.session.defaultSession;
-        if (
-          !defaultSession ||
-          typeof defaultSession !== 'object' ||
-          registeredFramePreloadSessions.has(defaultSession) ||
-          typeof defaultSession.registerPreloadScript !== 'function' ||
-          !fs.existsSync(framePreloadPath)
-        ) {
-          return false;
-        }
-        registeredFramePreloadSessions.add(defaultSession);
-        defaultSession.registerPreloadScript({
-          type: 'frame',
-          filePath: framePreloadPath,
-        });
-        return true;
-      } catch (_) {
-        return false;
-      }
+      const defaultSession = electron && electron.session && electron.session.defaultSession;
+      return registerSessionFramePreload(defaultSession, framePreloadPath, preloadState, getPayload);
     };
+
+    if (electron && electron.app && typeof electron.app.on === 'function') {
+      electron.app.on('session-created', (sess) => {
+        if (sess && typeof sess.getStoragePath === 'function' && !sess.getStoragePath()) {
+          // 跳过临时无状态/隔离 webview partition（仅对持久或默认 session 注册）
+          return;
+        }
+        registerSessionFramePreload(sess, framePreloadPath, preloadState, getPayload);
+      });
+    }
 
     if (electron && electron.app && typeof electron.app.isReady === 'function') {
       if (electron.app.isReady()) {
@@ -635,53 +766,116 @@ function registerDefaultSessionFramePreload(electron, options = {}) {
       doRegister();
     }
   } catch (_) {}
+  return preloadState;
 }
 
-function installPluginSidecarInjector(electron, options = {}, getPayload = createSidecarPayloadGetter(options)) {
-  registerDefaultSessionFramePreload(electron, options);
+function installPluginSidecarInjector(
+  electron,
+  options = {},
+  getPayload = createSidecarPayloadGetter(options),
+  knownSidecarOrigins = new Set()
+) {
+  registerDefaultSessionFramePreload(electron, options, { registered: false }, getPayload);
 
   if (!electron || !electron.app || typeof electron.app.on !== 'function') {
     return { active: false };
   }
 
-  function injectFrame(frame) {
+  function injectFrame(frame, isMainFrame = false, urlHint = '') {
     try {
       if (
         !frame ||
-        !isLocalSidecarUrl(frame.url) ||
+        isMainFrame ||
+        (typeof frame.isDestroyed === 'function' && frame.isDestroyed()) ||
         typeof frame.executeJavaScript !== 'function'
       ) {
         return;
       }
+      const frameUrl = typeof frame.url === 'string' && frame.url ? frame.url : String(urlHint || '');
+      const isDirect = isDirectSidecarUrl(frameUrl, knownSidecarOrigins);
+      const isLoopback = !isDirect && isLoopbackCandidateUrl(frameUrl);
+      if (!isDirect && !isLoopback) {
+        return;
+      }
       const payload = getPayload();
       if (!payload) return;
-      Promise.resolve(frame.executeJavaScript(payload, false)).catch(() => {});
+      const notActiveExpr =
+        '!window.__naweDomEngineController__ && !(window.document && window.document.documentElement && window.document.documentElement.getAttribute("data-nawe-subframe-active") === "1")';
+      const guardedScript = isDirect
+        ? `if (${notActiveExpr}) {\n${payload}\n}`
+        : `if (${notActiveExpr} && Boolean(window.sidecar || (window.document && window.document.querySelector && window.document.querySelector('script[src="/preload.js"], [data-testid^="swarm-"]')))) {\n${payload}\n}`;
+      Promise.resolve(frame.executeJavaScript(guardedScript, false)).catch(() => {});
     } catch (_) {}
+  }
+
+  function resolveSubframe(event, frameProcessId, frameRoutingId) {
+    try {
+      if (event && event.frame) return event.frame;
+      if (electron.app && typeof electron.app.isReady === 'function' && !electron.app.isReady()) {
+        return null;
+      }
+      if (
+        electron.webFrameMain &&
+        typeof electron.webFrameMain.fromId === 'function' &&
+        frameProcessId !== undefined &&
+        frameRoutingId !== undefined
+      ) {
+        return electron.webFrameMain.fromId(frameProcessId, frameRoutingId);
+      }
+    } catch (_) {}
+    return null;
   }
 
   electron.app.on('web-contents-created', (_ev, contents) => {
     if (!contents || typeof contents.on !== 'function') return;
     if (typeof contents.getType === 'function' && contents.getType() === 'webview') return;
 
+    contents.on('did-frame-navigate', (event, url, _httpCode, _httpStatus, isMainFrame, frameProcessId, frameRoutingId) => {
+      try {
+        if (isMainFrame) return;
+        const isDirect = isDirectSidecarUrl(url, knownSidecarOrigins);
+        const isLoopback = !isDirect && isLoopbackCandidateUrl(url);
+        if (!isDirect && !isLoopback) return;
+        const frame = resolveSubframe(event, frameProcessId, frameRoutingId);
+        if (!frame) return;
+        injectFrame(frame, false, url);
+        for (const delay of [80, 350, 1200]) {
+          const timer = setTimeout(() => {
+            try {
+              const liveFrame = resolveSubframe(event, frameProcessId, frameRoutingId) || frame;
+              injectFrame(liveFrame, false, url);
+            } catch (_) {}
+          }, delay);
+          if (timer && typeof timer.unref === 'function') timer.unref();
+        }
+      } catch (_) {}
+    });
+
+    contents.on('frame-created', (_fev, details) => {
+      try {
+        const f = details && details.frame;
+        if (!f || f === contents.mainFrame) return;
+        if (typeof f.on === 'function') {
+          f.on('dom-ready', () => injectFrame(f, false));
+        }
+      } catch (_) {}
+    });
+
     contents.on('dom-ready', () => {
       try {
         const mf = contents.mainFrame;
         const frames = mf && Array.isArray(mf.framesInSubtree) ? mf.framesInSubtree : [];
         for (const f of frames) {
-          if (f && f !== mf && isLocalSidecarUrl(f.url)) injectFrame(f);
+          if (f && f !== mf) injectFrame(f, false);
         }
       } catch (_) {}
     });
     contents.on('did-frame-finish-load', (event, isMainFrame, frameProcessId, frameRoutingId) => {
       try {
-        const frame =
-          (event && event.frame) ||
-          (electron.webFrameMain && typeof electron.webFrameMain.fromId === 'function'
-            ? electron.webFrameMain.fromId(frameProcessId, frameRoutingId)
-            : null);
-        if (!frame || typeof frame.url !== 'string') return;
-        const allowed = frame.url.startsWith('plugin://') || (isMainFrame === false && isLocalSidecarUrl(frame.url));
-        if (allowed) injectFrame(frame);
+        if (isMainFrame) return;
+        const frame = resolveSubframe(event, frameProcessId, frameRoutingId);
+        if (!frame) return;
+        injectFrame(frame, Boolean(isMainFrame));
       } catch (_) {}
     });
   });
@@ -731,49 +925,6 @@ function resolveDefaultPendingSwapPath() {
     }
   } catch (_) {}
   return null;
-}
-
-const UPDATER_TRIGGER_CHANNELS = new Set(['updater:quit-and-install', 'updater:apply']);
-
-/**
- * 当 Antigravity 即将启动官方 NSIS 更新程序时，提前从 os.tmpdir() 拉起独立 Node 守护进程，
- * 待新版 app.asar 写入完成后自动重打汉化补丁并弹出 1 键恢复提示（绝不占用安装目录句柄）。
- */
-function triggerPostUpdateAutoHeal(options = {}) {
-  try {
-    const fs = require('fs');
-    const path = require('path');
-    const os = require('os');
-    const { spawn } = require('child_process');
-
-    const statePath =
-      options.autoHealStatePath || path.join(os.homedir(), '.gemini', 'config', '.nawe-auto-heal.json');
-    if (!fs.existsSync(statePath)) return false;
-
-    const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-    if (
-      !state ||
-      !state.enabled ||
-      !state.nodeExecPath ||
-      !state.autoHealPath ||
-      !fs.existsSync(state.nodeExecPath) ||
-      !fs.existsSync(state.autoHealPath)
-    ) {
-      return false;
-    }
-
-    const spawnImpl = typeof options.spawnFn === 'function' ? options.spawnFn : spawn;
-    const child = spawnImpl(state.nodeExecPath, [state.autoHealPath, '--post-update-watch'], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-      cwd: os.tmpdir(),
-    });
-    if (child && typeof child.unref === 'function') child.unref();
-    return true;
-  } catch (_) {
-    return false;
-  }
 }
 
 /**
@@ -1028,7 +1179,9 @@ function installMainHook(electron, dict, options = {}) {
     }
   } catch (_) {}
 
-  // 1.5 代理 ipcMain.handle('window:show-context-menu')，在建菜单前直接翻译原始 items（保留 id 不变）
+  const knownSidecarOrigins = getKnownOriginsFor(electron);
+
+  // 1.5 代理 ipcMain.handle('window:show-context-menu') 与 'extensions:send-authorities'
   try {
     if (electron.ipcMain && typeof electron.ipcMain.handle === 'function') {
       const origHandle = electron.ipcMain.handle.bind(electron.ipcMain);
@@ -1044,12 +1197,12 @@ function installMainHook(electron, dict, options = {}) {
             return listener(event, localizedItems, ...rest);
           });
         }
-        if (UPDATER_TRIGGER_CHANNELS.has(channel) && typeof listener === 'function') {
-          return origHandle(channel, (event, ...args) => {
+        if (channel === 'extensions:send-authorities' && typeof listener === 'function') {
+          return origHandle(channel, (event, authorities, ...rest) => {
             try {
-              triggerPostUpdateAutoHeal(options);
+              recordSidecarAuthorities(authorities, knownSidecarOrigins);
             } catch (_) {}
-            return listener(event, ...args);
+            return listener(event, authorities, ...rest);
           });
         }
         return origHandle(channel, listener);
@@ -1060,19 +1213,33 @@ function installMainHook(electron, dict, options = {}) {
   // 1.6 为 plugin:// 扩展侧边面板（如 Swarm Board）安全注入本地渲染翻译引擎
   const getSidecarPayload = createSidecarPayloadGetter(options);
   try {
-    installPluginSidecarInjector(electron, options, getSidecarPayload);
-  } catch (_) {}
-
-  // 1.7 代理 protocol.handle('plugin', ...)，直接向 /preload.js 注入翻译引擎避免外部字体阻塞渲染
-  try {
-    if (electron.protocol && typeof electron.protocol.handle === 'function') {
+    if (
+      electron.protocol &&
+      typeof electron.protocol.handle === 'function' &&
+      !electron.protocol.__naweProtoWrapped__ &&
+      !electron.protocol.handle.__naweProtoHandler__
+    ) {
       const origProtoHandle = electron.protocol.handle.bind(electron.protocol);
-      safeOverride(electron.protocol, 'handle', function naweProtocolHandle(scheme, handler) {
+      const wrappedProtoHandle = function naweProtocolHandle(scheme, handler) {
         if (scheme === 'plugin' && typeof handler === 'function') {
           return origProtoHandle(scheme, wrapPluginProtocolHandler(handler, getSidecarPayload));
         }
         return origProtoHandle(scheme, handler);
-      });
+      };
+      try {
+        Object.defineProperty(wrappedProtoHandle, '__naweProtoHandler__', { value: true, enumerable: false });
+      } catch (_) {}
+      if (safeOverride(electron.protocol, 'handle', wrappedProtoHandle)) {
+        try {
+          Object.defineProperty(electron.protocol, '__naweProtoWrapped__', { value: true, enumerable: false });
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+  try {
+    if (!sidecarInjectedApps.has(electron)) {
+      sidecarInjectedApps.add(electron);
+      installPluginSidecarInjector(electron, options, getSidecarPayload, knownSidecarOrigins);
     }
   } catch (_) {}
 
@@ -1171,7 +1338,10 @@ function installMainHook(electron, dict, options = {}) {
 
   let swapWatcher = { active: false };
   try {
-    swapWatcher = startPendingSwapWatcher(electron, rawShowMessageBox, options);
+    if (options.pendingSwapPath !== undefined || !swapWatchedApps.has(electron)) {
+      if (options.pendingSwapPath === undefined) swapWatchedApps.add(electron);
+      swapWatcher = startPendingSwapWatcher(electron, rawShowMessageBox, options);
+    }
   } catch (_) {}
 
   try {
@@ -1184,7 +1354,18 @@ function installMainHook(electron, dict, options = {}) {
 const proxyCache = new WeakMap();
 const sidecarInjectedApps = new WeakSet();
 const swapWatchedApps = new WeakSet();
+const knownOriginsByElectron = new WeakMap();
 const MODULE_HOOK_FLAG = '__naweModuleLoadHooked__';
+
+function getKnownOriginsFor(electronObj) {
+  if (!electronObj || typeof electronObj !== 'object') return new Set();
+  let set = knownOriginsByElectron.get(electronObj);
+  if (!set) {
+    set = new Set();
+    knownOriginsByElectron.set(electronObj, set);
+  }
+  return set;
+}
 
 /**
  * 为只读/冻结的 Electron 模块对象构建安全透明代理（所有 Proxy 目标均为普通可扩展对象/函数，
@@ -1200,12 +1381,13 @@ function createElectronProxy(realElectron, dict, options = {}) {
   const localizedMenus = new WeakSet();
   const rawToLocalizedMenu = new WeakMap();
   let lastRawAppMenu = null;
+  const knownSidecarOrigins = getKnownOriginsFor(realElectron);
 
   const getSidecarPayload = createSidecarPayloadGetter(options);
   if (realElectron.app && !sidecarInjectedApps.has(realElectron)) {
     sidecarInjectedApps.add(realElectron);
     try {
-      installPluginSidecarInjector(realElectron, options, getSidecarPayload);
+      installPluginSidecarInjector(realElectron, options, getSidecarPayload, knownSidecarOrigins);
     } catch (_) {}
   }
 
@@ -1329,12 +1511,12 @@ function createElectronProxy(realElectron, dict, options = {}) {
               return listener(event, localizedItems, ...rest);
             });
           }
-          if (UPDATER_TRIGGER_CHANNELS.has(channel) && typeof listener === 'function') {
-            return origHandle(channel, (event, ...args) => {
+          if (channel === 'extensions:send-authorities' && typeof listener === 'function') {
+            return origHandle(channel, (event, authorities, ...rest) => {
               try {
-                triggerPostUpdateAutoHeal(options);
+                recordSidecarAuthorities(authorities, knownSidecarOrigins);
               } catch (_) {}
-              return listener(event, ...args);
+              return listener(event, authorities, ...rest);
             });
           }
           return origHandle(channel, listener);
@@ -1430,7 +1612,8 @@ function createElectronProxy(realElectron, dict, options = {}) {
     const origBuildRaw = RealMenu.buildFromTemplate.bind(RealMenu);
     const wrapTrayInstance = (tray) => {
       if (!tray || typeof tray !== 'object') return tray;
-      return new Proxy({}, {
+      const trayTarget = Object.create((RealTray && RealTray.prototype) || Object.prototype);
+      return new Proxy(trayTarget, {
         get(_t, prop) {
           if (prop === 'setContextMenu' && typeof tray.setContextMenu === 'function') {
             return function naweProxyTraySetContextMenu(menu) {
@@ -1452,6 +1635,9 @@ function createElectronProxy(realElectron, dict, options = {}) {
         },
         set(_t, prop, value) {
           return Reflect.set(tray, prop, value);
+        },
+        getPrototypeOf() {
+          return Reflect.getPrototypeOf(tray);
         },
       });
     };
@@ -1481,48 +1667,90 @@ function createElectronProxy(realElectron, dict, options = {}) {
     });
   }
 
-  const realProtocol = realElectron.protocol;
-  let protocolProxy = realProtocol;
-  if (realProtocol) {
-    const origProtoHandle =
-      typeof realProtocol.handle === 'function' ? realProtocol.handle.bind(realProtocol) : null;
-    const wrappedProtoHandle = origProtoHandle
-      ? function naweProxyProtocolHandle(scheme, handler) {
-          if (scheme === 'plugin' && typeof handler === 'function') {
-            return origProtoHandle(scheme, wrapPluginProtocolHandler(handler, getSidecarPayload));
-          }
-          return origProtoHandle(scheme, handler);
-        }
-      : origProtoHandle;
+  const protoHandleCache = new WeakMap();
+  const getWrappedProtoHandle = (realProto) => {
+    if (!realProto || typeof realProto.handle !== 'function') return undefined;
+    const origFn = realProto.handle;
+    if (realProto.__naweProtoWrapped__ || origFn.__naweProtoHandler__) {
+      return origFn.bind(realProto);
+    }
+    if (protoHandleCache.has(origFn)) return protoHandleCache.get(origFn);
+    const boundOrig = origFn.bind(realProto);
+    const wrappedFn = function naweProxyProtocolHandle(scheme, handler) {
+      if (scheme === 'plugin' && typeof handler === 'function') {
+        return boundOrig(scheme, wrapPluginProtocolHandler(handler, getSidecarPayload));
+      }
+      return boundOrig(scheme, handler);
+    };
+    try {
+      Object.defineProperty(wrappedFn, '__naweProtoHandler__', { value: true, enumerable: false });
+    } catch (_) {}
+    protoHandleCache.set(origFn, wrappedFn);
+    return wrappedFn;
+  };
 
-    protocolProxy = new Proxy({}, {
-      get(_t, prop) {
-        if (prop === 'handle' && wrappedProtoHandle) return wrappedProtoHandle;
-        const val = Reflect.get(realProtocol, prop);
-        return typeof val === 'function' ? val.bind(realProtocol) : val;
-      },
-      has(_t, prop) {
-        return prop in realProtocol;
-      },
-      ownKeys() {
-        return Reflect.ownKeys(realProtocol);
-      },
-      getOwnPropertyDescriptor(_t, prop) {
-        const val = prop === 'handle' && wrappedProtoHandle ? wrappedProtoHandle : Reflect.get(realProtocol, prop);
-        if (val === undefined && !(prop in realProtocol)) return undefined;
+  const protocolProxy = new Proxy({}, {
+    get(_t, prop) {
+      let realProto;
+      try {
+        realProto = realElectron.protocol;
+      } catch (_) {
+        return undefined;
+      }
+      if (!realProto || (typeof realProto !== 'object' && typeof realProto !== 'function')) return undefined;
+      if (prop === 'handle') {
+        const wrapped = getWrappedProtoHandle(realProto);
+        if (wrapped) return wrapped;
+      }
+      const val = Reflect.get(realProto, prop);
+      return typeof val === 'function' ? val.bind(realProto) : val;
+    },
+    has(_t, prop) {
+      try {
+        const realProto = realElectron.protocol;
+        return Boolean(realProto && prop in realProto);
+      } catch (_) {
+        return false;
+      }
+    },
+    ownKeys() {
+      try {
+        const realProto = realElectron.protocol;
+        return realProto ? Reflect.ownKeys(realProto) : [];
+      } catch (_) {
+        return [];
+      }
+    },
+    getOwnPropertyDescriptor(_t, prop) {
+      try {
+        const realProto = realElectron.protocol;
+        if (!realProto) return undefined;
+        const val = prop === 'handle' ? getWrappedProtoHandle(realProto) || Reflect.get(realProto, prop) : Reflect.get(realProto, prop);
+        if (val === undefined && !(prop in realProto)) return undefined;
         return { value: val, writable: true, enumerable: true, configurable: true };
-      },
-    });
-  }
+      } catch (_) {
+        return undefined;
+      }
+    },
+  });
 
   const resolveElectronProp = (prop) => {
     if (prop === 'Menu') return menuProxy;
     if (prop === 'ipcMain') return ipcMainProxy;
     if (prop === 'dialog') return dialogProxy;
     if (prop === 'Tray') return trayProxy;
-    if (prop === 'protocol') return protocolProxy;
+    if (prop === 'protocol') {
+      try {
+        if (realElectron.protocol) return protocolProxy;
+      } catch (_) {
+        return protocolProxy;
+      }
+      return realElectron.protocol === undefined ? protocolProxy : realElectron.protocol;
+    }
     return Reflect.get(realElectron, prop);
   };
+
+  const INTERCEPTED_ELECTRON_PROPS = new Set(['Menu', 'ipcMain', 'dialog', 'Tray', 'protocol']);
 
   const electronProxy = new Proxy({}, {
     get(_t, prop) {
@@ -1535,9 +1763,13 @@ function createElectronProxy(realElectron, dict, options = {}) {
       return Reflect.ownKeys(realElectron);
     },
     getOwnPropertyDescriptor(_t, prop) {
-      const val = resolveElectronProp(prop);
-      if (val === undefined && !(prop in realElectron)) return undefined;
-      return { value: val, writable: true, enumerable: true, configurable: true };
+      if (INTERCEPTED_ELECTRON_PROPS.has(prop)) {
+        if (!(prop in realElectron)) return undefined;
+        return { value: resolveElectronProp(prop), writable: true, enumerable: true, configurable: true };
+      }
+      const rawDesc = Reflect.getOwnPropertyDescriptor(realElectron, prop);
+      if (!rawDesc) return undefined;
+      return { ...rawDesc, configurable: true };
     },
   });
 
@@ -1588,6 +1820,5 @@ module.exports = {
   translateContextMenuItems,
   createElectronProxy,
   installModuleLoadHook,
-  triggerPostUpdateAutoHeal,
   installMainHook,
 };

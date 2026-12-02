@@ -281,7 +281,7 @@ test('Dialog hook translates info dialogs, enforces bilingual safety on Confirm 
   assert.equal(env.dialogCalls[0].opts.message, '当前已是最新版本，暂无可用更新。');
   assert.deepEqual(env.dialogCalls[0].opts.buttons, ['确定']);
 
-  // 2) 退出确认弹窗（2 参数签名，强制中英双语对照 + 按钮顺序严格 1:1）
+  // 2) 退出确认弹窗（2 参数签名，纯中文展示 + 按钮顺序严格 1:1）
   const quitOpts = {
     title: 'Confirm Quit',
     message: 'Are you sure you want to quit?',
@@ -290,9 +290,10 @@ test('Dialog hook translates info dialogs, enforces bilingual safety on Confirm 
   };
   dialog.showMessageBoxSync({ mockWindow: true }, quitOpts);
   assert.equal(env.dialogCalls[1].hasWin, true);
-  assert.equal(env.dialogCalls[1].opts.title, '确认退出 (Confirm Quit)');
-  assert.match(env.dialogCalls[1].opts.message, /Are you sure you want to quit\?/);
-  assert.deepEqual(env.dialogCalls[1].opts.buttons, ['取消 (Cancel)', '退出 (Quit)']);
+  assert.equal(env.dialogCalls[1].opts.title, '确认退出');
+  assert.equal(env.dialogCalls[1].opts.message, '确定要退出 Antigravity 吗？');
+  assert.equal(env.dialogCalls[1].opts.detail, '当前可能仍有智能体或后台任务正在运行。');
+  assert.deepEqual(env.dialogCalls[1].opts.buttons, ['取消', '退出']);
 
   // 3) 文件选择弹窗仅翻译 title/buttonLabel，绝不触碰 defaultPath
   await dialog.showOpenDialog({
@@ -357,6 +358,7 @@ test('In-app pending-swap watcher pops up native restart confirmation once, dele
   }
 });
 
+
 test('Native menu and dialog translator tolerates ellipsis, curly quotes, casing, and trailing punctuation drift', () => {
   const t = createNativeTranslator(nativeDict);
   assert.equal(t.translateMenuLabel('New Window...'), '新建窗口...');
@@ -364,15 +366,15 @@ test('Native menu and dialog translator tolerates ellipsis, curly quotes, casing
   assert.equal(t.translateMenuLabel('check for updates:'), '检查更新：');
   assert.equal(
     t.translateDialogText('There may be agents\u00a0or\nbackground tasks running.'),
-    '当前可能仍有智能体或后台任务正在运行。\n(There may be agents or background tasks running.)'
+    '当前可能仍有智能体或后台任务正在运行。'
   );
   const translatedQuit = t.translateDialogOptions({
     title: 'CONFIRM QUIT',
     message: 'Are you sure you want to quit?',
     buttons: ['cancel', 'Quit'],
   });
-  assert.equal(translatedQuit.title, '确认退出 (Confirm Quit)');
-  assert.deepEqual(translatedQuit.buttons, ['取消 (Cancel)', '退出 (Quit)']);
+  assert.equal(translatedQuit.title, '确认退出');
+  assert.deepEqual(translatedQuit.buttons, ['取消', '退出']);
 });
 
 test('Native Electron right-click context menus translate submenus and keep bilingual safety items', () => {
@@ -400,9 +402,9 @@ test('Native Electron right-click context menus translate submenus and keep bili
   assert.equal(shown.items[2].label, '分支对话');
   assert.equal(shown.items[2].submenu.items[0].label, '在当前工作区中派生');
   assert.equal(shown.items[2].submenu.items[1].label, '在新工作区中派生');
-  assert.equal(shown.items[3].label, '回滚到此处 (Undo to Here)');
-  assert.equal(shown.items[4].label, '删除项目 (Delete Project)');
-  assert.equal(shown.items[5].label, '永久删除 (Delete Permanently)');
+  assert.equal(shown.items[3].label, '回滚到此处');
+  assert.equal(shown.items[4].label, '删除项目');
+  assert.equal(shown.items[5].label, '永久删除');
 });
 
 test('IPC window:show-context-menu translates nested menus while preserving ids, and skips duplicate popup rebuilds', async () => {
@@ -498,7 +500,7 @@ test('IPC window:show-context-menu translates nested menus while preserving ids,
   assert.equal(receivedItems[6].label, '删除');
   assert.equal(receivedItems[7].label, '复制项目名称');
   assert.equal(receivedItems[8].label, '项目设置');
-  assert.equal(receivedItems[9].label, '删除项目 (Delete Project)');
+  assert.equal(receivedItems[9].label, '删除项目');
 
   // 已经通过 IPC 翻译好的菜单在 popup 时保持原实例（不重复克隆），维持 activeContextMenu 身份一致
   assert.equal(env.popupCalls.length, 1);
@@ -546,8 +548,11 @@ test('IPC window:show-context-menu translates nested menus while preserving ids,
     },
   });
 
-  assert.equal(executed.length, 1);
+  assert.equal(executed.length, 2);
   assert.match(executed[0], /__naweInjected=1/);
+  // plugin:// 无门控直接注入，而未登记的 127.0.0.1 回环子帧必带 window.sidecar 正向特征门控
+  assert.doesNotMatch(executed[0], /window\.sidecar/);
+  assert.match(executed[1], /window\.sidecar/);
 });
 
 test('Menu.buildFromTemplate translates context menus and isolates frozen Menu.prototype.popup / ipcMain.handle', async () => {
@@ -628,7 +633,7 @@ test('Menu.buildFromTemplate translates context menus and isolates frozen Menu.p
       ['delete', '删除'],
       ['copy-proj', '复制项目名称'],
       ['proj-settings', '项目设置'],
-      ['proj-delete', '删除项目 (Delete Project)'],
+      ['proj-delete', '删除项目'],
     ]
   );
   assert.deepEqual(
@@ -723,14 +728,16 @@ test('installModuleLoadHook + createElectronProxy handles completely frozen non-
       '最近提问',
       '自定义顺序',
       '在文件资源管理器中显示',
-      '删除项目 (Delete Project)',
+      '删除项目',
       '取消置顶',
       '回答不错',
     ]
   );
 
-  // Tray 通过构造器代理也能拦截动态智能体计数
+  // Tray 通过构造器代理也能拦截动态智能体计数，且保持 instanceof 原型链兼容
   const tray = new proxiedElectron.Tray();
+  assert.equal(tray instanceof proxiedElectron.Tray, true);
+  assert.equal(tray instanceof frozenTray, true);
   const trayMenu = proxiedElectron.Menu.buildFromTemplate([{ label: 'No agents running' }]);
   trayMenu.items[0].label = '2 agents running';
   tray.setContextMenu(trayMenu);
@@ -742,78 +749,7 @@ test('installModuleLoadHook + createElectronProxy handles completely frozen non-
   assert.equal(createElectronProxy(realElectron, nativeDict), proxiedElectron);
 });
 
-test('updater:quit-and-install and updater:apply trigger detached post-update auto-heal watcher in both hook and proxy modes', async () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const os = require('node:os');
-
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nawe-mh-upd-'));
-  try {
-    const fakeAutoHeal = path.join(tmpDir, 'auto-heal.js');
-    fs.writeFileSync(fakeAutoHeal, '// stub\n', 'utf8');
-    const stateFile = path.join(tmpDir, '.nawe-auto-heal.json');
-    fs.writeFileSync(
-      stateFile,
-      JSON.stringify({
-        enabled: true,
-        nodeExecPath: process.execPath,
-        autoHealPath: fakeAutoHeal,
-      }),
-      'utf8'
-    );
-
-    const spawned = [];
-    const mockSpawn = (cmd, args, opts) => {
-      spawned.push({ cmd, args, opts });
-      return { unref() {} };
-    };
-
-    // 1. installMainHook 模式
-    const handlersA = new Map();
-    const envA = createMockElectron();
-    envA.electron.ipcMain = {
-      handle(ch, fn) {
-        handlersA.set(ch, fn);
-      },
-    };
-    installMainHook(envA.electron, nativeDict, {
-      autoHealStatePath: stateFile,
-      spawnFn: mockSpawn,
-    });
-    envA.electron.ipcMain.handle('updater:quit-and-install', () => 'quit-ok');
-    const resA = handlersA.get('updater:quit-and-install')({});
-    assert.equal(resA, 'quit-ok');
-
-    // 2. createElectronProxy 模式
-    const handlersB = new Map();
-    const envB = createMockElectron();
-    envB.electron.ipcMain = {
-      handle(ch, fn) {
-        handlersB.set(ch, fn);
-      },
-    };
-    const proxyB = createElectronProxy(envB.electron, nativeDict, {
-      noCache: true,
-      autoHealStatePath: stateFile,
-      spawnFn: mockSpawn,
-    });
-    proxyB.ipcMain.handle('updater:apply', () => 'apply-ok');
-    const resB = handlersB.get('updater:apply')({});
-    assert.equal(resB, 'apply-ok');
-
-    assert.equal(spawned.length, 2);
-    for (const call of spawned) {
-      assert.equal(call.cmd, process.execPath);
-      assert.deepEqual(call.args, [fakeAutoHeal, '--post-update-watch']);
-      assert.equal(call.opts.detached, true);
-      assert.equal(call.opts.cwd, os.tmpdir());
-    }
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
-test('plugin:// sidecar injector covers defaultSession.registerPreloadScript(frame), protocol.handle(/preload.js), and webContents dom-ready subframes in hook and proxy modes', async () => {
+test('plugin:// sidecar injects /preload.js safely when CSP has no script hash/nonce, keeps registerPreloadScript(frame), and runs idempotent executeJavaScript fallback without touching localhost', async () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const os = require('node:os');
@@ -822,7 +758,7 @@ test('plugin:// sidecar injector covers defaultSession.registerPreloadScript(fra
   const framePreloadFile = path.join(tmpDir, 'nawe-frame-preload.js');
   fs.writeFileSync(framePreloadFile, '// frame preload\n', 'utf8');
 
-  async function verifyMode(setupFn) {
+  async function verifyPrimaryChannel(setupFn) {
     const protoHandlers = new Map();
     const appListeners = new Map();
     const wcListeners = new Map();
@@ -854,33 +790,51 @@ test('plugin:// sidecar injector covers defaultSession.registerPreloadScript(fra
     const api = setupFn(env.electron);
     await new Promise((r) => setImmediate(r));
     assert.equal(registeredPreloads.length, 1);
-    assert.deepEqual(registeredPreloads[0], { type: 'frame', filePath: framePreloadFile });
+    assert.deepEqual(registeredPreloads[0], {
+      id: 'nawe-frame-preload',
+      type: 'frame',
+      filePath: framePreloadFile,
+    });
 
+    // 1) 无严格 hash/nonce CSP 时，/preload.js 自动追加引擎载荷并移除旧 content-length；其他路径原样放行
     api.protocol.handle('plugin', async (req) => {
-      const u = new URL(req.url);
-      if (u.pathname === '/preload.js') {
-        return new Response('console.log("sidecar-preload");', {
+      if (String(req.url).endsWith('/app.js')) {
+        return new Response('console.log("app");', {
           status: 200,
-          headers: { 'content-type': 'application/javascript', 'content-length': '29' },
+          headers: { 'content-type': 'application/javascript', 'content-length': '19' },
         });
       }
-      return new Response('body { color: #000; }', {
+      if (String(req.url).includes('strict-csp')) {
+        return new Response('console.log("strict");', {
+          status: 200,
+          headers: {
+            'content-type': 'application/javascript',
+            'content-length': '22',
+            'content-security-policy': "script-src 'self' 'sha256-xyz123'",
+          },
+        });
+      }
+      return new Response('console.log("sidecar-preload");', {
         status: 200,
-        headers: { 'content-type': 'text/css' },
+        headers: { 'content-type': 'application/javascript', 'content-length': '29' },
       });
     });
 
-    const wrappedPluginHandler = protoHandlers.get('plugin');
-    const preloadRes = await wrappedPluginHandler({ url: 'plugin://swarm-board/preload.js' });
-    const preloadText = await preloadRes.text();
-    assert.ok(preloadText.includes('console.log("sidecar-preload");'));
-    assert.ok(preloadText.includes('__naweSidecar=1'));
-    assert.equal(preloadRes.headers.get('content-length'), null);
+    const injectedPreloadRes = await protoHandlers.get('plugin')({ url: 'plugin://swarm-board/preload.js' });
+    const injectedBody = await injectedPreloadRes.text();
+    assert.match(injectedBody, /console\.log\("sidecar-preload"\);/);
+    assert.match(injectedBody, /window\.__naweSidecar=1;/);
+    assert.equal(injectedPreloadRes.headers.get('content-length'), null);
 
-    const cssRes = await wrappedPluginHandler({ url: 'plugin://swarm-board/styles.css' });
-    assert.equal(await cssRes.text(), 'body { color: #000; }');
+    const strictCspRes = await protoHandlers.get('plugin')({ url: 'plugin://strict-csp/preload.js' });
+    assert.equal(await strictCspRes.text(), 'console.log("strict");');
+    assert.equal(strictCspRes.headers.get('content-length'), '22');
 
-    // 验证 webContents dom-ready 遍历 framesInSubtree：仅注入 plugin:// 与 127.0.0.1 子帧，跳过主帧与外部 https://
+    const appRes = await protoHandlers.get('plugin')({ url: 'plugin://swarm-board/app.js' });
+    assert.equal(await appRes.text(), 'console.log("app");');
+    assert.equal(appRes.headers.get('content-length'), '19');
+
+    // 2) 即使 registerPreloadScript 已注册，沙盒 plugin:// 子帧仍执行带守卫的幂等 executeJavaScript，且不触碰 127.0.0.1
     const mainFrame = {
       url: 'http://127.0.0.1:41234/',
       framesInSubtree: [],
@@ -903,14 +857,60 @@ test('plugin:// sidecar injector covers defaultSession.registerPreloadScript(fra
         return Promise.resolve();
       },
     };
-    const externalSubframe = {
-      url: 'https://example.com/embed',
+    mainFrame.framesInSubtree = [mainFrame, pluginSubframe, loopbackSubframe];
+    for (const fn of appListeners.get('web-contents-created') || []) {
+      fn({}, {
+        mainFrame,
+        on(ev, l) {
+          wcListeners.set(ev, l);
+        },
+      });
+    }
+    wcListeners.get('dom-ready')();
+    assert.deepEqual(executed.map((x) => x[0]), ['plugin', 'loopback']);
+    assert.match(executed[0][1], /if \(!window\.__naweDomEngineController__\b/);
+    assert.match(executed[0][1], /__naweSidecar=1/);
+    assert.doesNotMatch(executed[0][1], /window\.sidecar/);
+    assert.match(executed[1][1], /window\.sidecar/);
+  }
+
+  async function verifyFallbackWithoutRegisterApi(setupFn) {
+    const appListeners = new Map();
+    const wcListeners = new Map();
+    const executed = [];
+    const env = createMockElectron();
+    env.electron.app = {
+      isReady: () => true,
+      on(ev, fn) {
+        if (!appListeners.has(ev)) appListeners.set(ev, []);
+        appListeners.get(ev).push(fn);
+      },
+    };
+    setupFn(env.electron);
+
+    const mainFrame = {
+      url: 'http://127.0.0.1:41234/',
+      framesInSubtree: [],
       executeJavaScript(code) {
-        executed.push(['external', code]);
+        executed.push(['main', code]);
         return Promise.resolve();
       },
     };
-    mainFrame.framesInSubtree = [mainFrame, pluginSubframe, loopbackSubframe, externalSubframe];
+    const pluginSubframe = {
+      url: 'plugin://swarm-board/index.html',
+      executeJavaScript(code) {
+        executed.push(['plugin', code]);
+        return Promise.resolve();
+      },
+    };
+    const loopbackSubframe = {
+      url: 'http://127.0.0.1:51234/index.html',
+      executeJavaScript(code) {
+        executed.push(['loopback', code]);
+        return Promise.resolve();
+      },
+    };
+    mainFrame.framesInSubtree = [mainFrame, pluginSubframe, loopbackSubframe];
 
     for (const fn of appListeners.get('web-contents-created') || []) {
       fn({}, {
@@ -920,19 +920,14 @@ test('plugin:// sidecar injector covers defaultSession.registerPreloadScript(fra
         },
       });
     }
-    const onDomReady = wcListeners.get('dom-ready');
-    assert.ok(onDomReady);
-    onDomReady();
-
-    assert.deepEqual(
-      executed.map((x) => x[0]),
-      ['plugin', 'loopback']
-    );
+    wcListeners.get('dom-ready')();
+    assert.deepEqual(executed.map((x) => x[0]), ['plugin', 'loopback']);
     assert.match(executed[0][1], /__naweSidecar=1/);
+    assert.match(executed[1][1], /window\.sidecar/);
   }
 
   try {
-    await verifyMode((electron) => {
+    await verifyPrimaryChannel((electron) => {
       installMainHook(electron, nativeDict, {
         sidecarPayloadSource: payloadSource,
         framePreloadPath: framePreloadFile,
@@ -940,15 +935,245 @@ test('plugin:// sidecar injector covers defaultSession.registerPreloadScript(fra
       return electron;
     });
 
-    await verifyMode((electron) =>
+    await verifyPrimaryChannel((electron) =>
       createElectronProxy(electron, nativeDict, {
         noCache: true,
         sidecarPayloadSource: payloadSource,
         framePreloadPath: framePreloadFile,
       })
     );
+
+    await verifyFallbackWithoutRegisterApi((electron) => {
+      installMainHook(electron, nativeDict, {
+        sidecarPayloadSource: payloadSource,
+        framePreloadPath: framePreloadFile,
+      });
+      return electron;
+    });
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('createElectronProxy resolves protocol.handle lazily, injects via frame-created dom-ready, tracks extensions:send-authorities, and sets cache-control no-store', async () => {
+  const protoHandlers = new Map();
+  const ipcHandlers = new Map();
+  const appListeners = new Map();
+  const frameListeners = new Map();
+  const executed = [];
+
+  const env = createMockElectron();
+  const realElectron = {
+    Menu: env.electron.Menu,
+    dialog: env.electron.dialog,
+    Tray: env.electron.Tray,
+    ipcMain: {
+      handle(channel, fn) {
+        ipcHandlers.set(channel, fn);
+      },
+    },
+    app: {
+      isReady: () => false,
+      whenReady: () => Promise.resolve(),
+      on(ev, fn) {
+        if (!appListeners.has(ev)) appListeners.set(ev, []);
+        appListeners.get(ev).push(fn);
+      },
+    },
+  };
+
+  // 创建代理时 realElectron.protocol 尚未挂载（模拟 app.whenReady 前）
+  const proxied = createElectronProxy(realElectron, nativeDict, {
+    noCache: true,
+    sidecarPayloadSource: '/* [NAWE-PRELOAD-ENGINE-BEGIN] */window.__naweLazy=1;/* [NAWE-PRELOAD-ENGINE-END] */',
+  });
+
+  // 随后在 app ready 阶段才挂载 protocol.handle
+  realElectron.protocol = {
+    handle(scheme, fn) {
+      protoHandlers.set(scheme, fn);
+    },
+  };
+
+  proxied.protocol.handle('plugin', async () => {
+    return new Response('console.log("lazy");', {
+      status: 200,
+      headers: { 'content-type': 'application/javascript', 'content-length': '20', etag: '"v1"' },
+    });
+  });
+
+  const preloadRes = await protoHandlers.get('plugin')({ url: 'plugin://swarm-board/preload.js' });
+  const body = await preloadRes.text();
+  assert.match(body, /window\.__naweLazy=1;/);
+  assert.equal(preloadRes.headers.get('cache-control'), 'no-store');
+  assert.equal(preloadRes.headers.get('etag'), null);
+  assert.equal(preloadRes.headers.get('content-length'), null);
+
+  // 通过 extensions:send-authorities 记录官方 Sidecar 回环地址
+  proxied.ipcMain.handle('extensions:send-authorities', async (_ev, list) => list);
+  await ipcHandlers.get('extensions:send-authorities')({}, [{ baseUrl: 'http://127.0.0.1:48999/swarm' }]);
+
+  // frame-created -> frame.on('dom-ready') 无需等待 did-frame-finish-load 即可注入
+  const mainFrame = { url: 'http://127.0.0.1:41000/', framesInSubtree: [] };
+  const pluginFrame = {
+    url: 'plugin://swarm-board/index.html',
+    on(ev, fn) {
+      frameListeners.set(`plugin:${ev}`, fn);
+    },
+    executeJavaScript(code) {
+      executed.push(['plugin', code]);
+      return Promise.resolve();
+    },
+  };
+  const knownLoopbackFrame = {
+    url: 'http://127.0.0.1:48999/index.html',
+    on(ev, fn) {
+      frameListeners.set(`sidecar:${ev}`, fn);
+    },
+    executeJavaScript(code) {
+      executed.push(['sidecar', code]);
+      return Promise.resolve();
+    },
+  };
+  const devPreviewFrame = {
+    url: 'http://localhost:3000/',
+    on(ev, fn) {
+      frameListeners.set(`dev:${ev}`, fn);
+    },
+    executeJavaScript(code) {
+      executed.push(['dev', code]);
+      return Promise.resolve();
+    },
+  };
+
+  const wcHandlers = new Map();
+  for (const fn of appListeners.get('web-contents-created') || []) {
+    fn({}, {
+      mainFrame,
+      on(ev, l) {
+        wcHandlers.set(ev, l);
+      },
+    });
+  }
+  const onFrameCreated = wcHandlers.get('frame-created');
+  assert.ok(onFrameCreated);
+  onFrameCreated({}, { frame: pluginFrame });
+  onFrameCreated({}, { frame: knownLoopbackFrame });
+  onFrameCreated({}, { frame: devPreviewFrame });
+
+  frameListeners.get('plugin:dom-ready')();
+  frameListeners.get('sidecar:dom-ready')();
+  frameListeners.get('dev:dom-ready')();
+
+  assert.equal(executed.length, 3);
+  assert.equal(executed[0][0], 'plugin');
+  assert.equal(executed[1][0], 'sidecar');
+  assert.equal(executed[2][0], 'dev');
+  // devPreviewFrame 必须携带 window.sidecar / script[src="/preload.js"] / [data-testid^="swarm-"] 正向特征门控
+  assert.match(executed[2][1], /window\.sidecar/);
+  assert.doesNotMatch(executed[1][1], /window\.sidecar/);
+});
+
+test('wrapPluginProtocolHandler strips transfer-encoding/connection headers, electronProxy getOwnPropertyDescriptors defers lazy C++ getters, and did-frame-navigate injects OOPIF plugin:// frames', async () => {
+  const protoHandlers = new Map();
+  const appListeners = new Map();
+  const executed = [];
+  let sessionAccessed = false;
+
+  const env = createMockElectron();
+  const realElectron = {
+    Menu: env.electron.Menu,
+    dialog: env.electron.dialog,
+    Tray: env.electron.Tray,
+    ipcMain: { handle() {} },
+    protocol: {
+      handle(scheme, fn) {
+        protoHandlers.set(scheme, fn);
+      },
+    },
+    app: {
+      isReady: () => false,
+      whenReady: () => Promise.resolve(),
+      on(ev, fn) {
+        if (!appListeners.has(ev)) appListeners.set(ev, []);
+        appListeners.get(ev).push(fn);
+      },
+    },
+  };
+  Object.defineProperty(realElectron, 'session', {
+    enumerable: true,
+    configurable: true,
+    get() {
+      sessionAccessed = true;
+      throw new Error('Session can only be received when app is ready');
+    },
+  });
+
+  const proxied = createElectronProxy(realElectron, nativeDict, {
+    noCache: true,
+    sidecarPayloadSource: '/* [NAWE-PRELOAD-ENGINE-BEGIN] */window.__naweNav=1;/* [NAWE-PRELOAD-ENGINE-END] */',
+  });
+
+  // 1) Object.getOwnPropertyDescriptors(__importStar 语义) 绝不提前求值抛错的 C++ getter
+  assert.doesNotThrow(() => Object.getOwnPropertyDescriptors(proxied));
+  assert.equal(sessionAccessed, false);
+
+  // 2) wrapPluginProtocolHandler 清理 transfer-encoding: chunked / connection / content-encoding
+  proxied.protocol.handle('plugin', async () => {
+    return new Response('window.sidecar = {};', {
+      status: 200,
+      headers: {
+        'content-type': 'application/javascript',
+        'transfer-encoding': 'chunked',
+        'content-encoding': 'gzip',
+        connection: 'keep-alive',
+        'keep-alive': 'timeout=5',
+      },
+    });
+  });
+
+  const res = await protoHandlers.get('plugin')({ url: 'plugin://swarm-board/preload.js' });
+  assert.equal(res.headers.get('transfer-encoding'), null);
+  assert.equal(res.headers.get('content-encoding'), null);
+  assert.equal(res.headers.get('connection'), null);
+  assert.equal(res.headers.get('keep-alive'), null);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.match(await res.text(), /window\.__naweNav=1;/);
+
+  // 3) did-frame-navigate 在 did-frame-finish-load 永不触发（如外网字体卡死）时仍立即注入新 OOPIF 子帧
+  const wcHandlers = new Map();
+  for (const fn of appListeners.get('web-contents-created') || []) {
+    fn({}, {
+      mainFrame: { url: 'http://127.0.0.1:41000/', framesInSubtree: [] },
+      on(ev, l) {
+        wcHandlers.set(ev, l);
+      },
+    });
+  }
+  const onDidFrameNavigate = wcHandlers.get('did-frame-navigate');
+  assert.ok(onDidFrameNavigate);
+  onDidFrameNavigate(
+    {
+      frame: {
+        url: 'plugin://swarm-board/',
+        isDestroyed: () => false,
+        executeJavaScript(code) {
+          executed.push(code);
+          return Promise.resolve();
+        },
+      },
+    },
+    'plugin://swarm-board/',
+    200,
+    'OK',
+    false,
+    1,
+    2
+  );
+
+  assert.equal(executed.length, 1);
+  assert.match(executed[0], /data-nawe-subframe-active/);
+  assert.match(executed[0], /window\.__naweNav=1;/);
+});
+
 

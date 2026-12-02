@@ -1,7 +1,7 @@
 {
   "_meta": {
-    "description": "物理免疫沙盒规则、斜杠指令保留白名单与高风险审批上下文识别规则",
-    "version": "1.1.0"
+    "description": "物理免疫沙盒规则与斜杠指令保留白名单",
+    "version": "2.0.0"
   },
   "skipTags": [
     "SCRIPT",
@@ -43,6 +43,9 @@
     "[contenteditable='plaintext-only']",
     "[data-nawe-skip='true']",
     "[data-ag-localization-skip]",
+    "[translate='no']",
+    ".notranslate",
+    "[data-notranslate]",
     "[data-testid*='command-line']",
     "[data-testid*='command-preview']",
     "[data-testid*='terminal-output']",
@@ -50,6 +53,8 @@
     "[data-testid*='code-block']",
     "[data-testid*='slash-command-name']",
     "[aria-label='File path breadcrumbs']",
+    "[aria-label='文件路径导航']",
+    "[aria-label='路径导航']",
     "[role='log']",
     "pre",
     "code"
@@ -59,6 +64,7 @@
     ".prose",
     "[aria-label='File Viewer']",
     "[aria-label='文件查看器']",
+    "[aria-label='文件预览']",
     "[aria-label='Virtual File Viewer']",
     "[aria-label='虚拟文件查看器']",
     "[data-message-role='user']",
@@ -84,43 +90,13 @@
     "[data-testid*='action-bar']",
     "[data-testid*='toolbar']"
   ],
-  "highRiskContainerSelectors": [
-    "[role='dialog']",
-    "[role='alertdialog']",
-    "[data-testid*='approval']",
-    "[data-testid*='permission']",
-    "[data-testid*='confirm']",
-    "[data-testid*='command-approval']",
-    "[data-testid*='tool-approval']"
+  "proseExemptSelectors": [
+    "[data-testid='toast-notification']",
+    "[data-testid='toast-permission']",
+    "section[aria-label='Readme']",
+    "section[aria-label='自述说明']"
   ],
-  "highRiskKeywords": [
-    "requesting permission to run",
-    "yes, allow this time",
-    "yes, and always allow",
-    "command requires approval",
-    "tool requires approval",
-    "requires approval",
-    "waiting for approval",
-    "waiting for your approval",
-    "wants to run a command",
-    "wants to run",
-    "bypass sandbox",
-    "outside the sandbox",
-    "outside sandbox",
-    "approve command",
-    "allow command",
-    "grant permission",
-    "permission required",
-    "elevated permission",
-    "confirm quit",
-    "confirm undo",
-    "delete forever",
-    "permanently delete",
-    "this action cannot be undone",
-    "are you sure you want to delete",
-    "force push",
-    "payment required"
-  ],
+  "allowedClosedShadowHostSelectors": [],
   "preservedSlashCommands": [
     "goal",
     "grill-me",

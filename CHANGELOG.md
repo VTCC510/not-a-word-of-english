@@ -14,6 +14,22 @@
 
 ---
 
+## v2.0.0 (2026-12-02)
+
+- **适配版本**：Google Antigravity `2.36.x`
+- **涉及文件**：`cli.js`、`src/{dom-engine,main-hook}.js`、`tools/{build-payload,patcher,auto-heal}.js`、`dict/{ui-static,ui-patterns,native-menu,sandbox-rules}.json`（移除 `dict/high-risk-bilingual.json`）、`tests/*.test.js`、`package.json`、`README.md`、`AGENTS.md`、`.agents/skills/nawe-maintenance/SKILL.md`
+- **核心改动**：
+  1. **标准中文模式全面纯中文化与词库精简**：取消「标准中文 (`zh`)」模式下按钮与弹窗的强制英文后缀，统一调整为简短明确的纯中文（仅保留 `极速模式 (Turbo)` 等极少数专名）；原有的独立「中英对照 (`bilingual`)」模式完整保留。
+  2. **轻量化架构瘦身（下线后台更新自愈守护）**：移除 `hooks.json` 钩子注入与后台自愈守护进程，零常驻开销；在 `install` / `restore` 时内置 Fail-Closed 旧版残留安全清理，支持容错解析带注释/尾随逗号的 JSONC，解析失败绝不覆写用户配置。
+  3. **多插件无损兼容叠加与手术刀式剥离**：取消安装阶段对其他扩展修改或局部汉化的硬拦截，自动归档 `.base.bak` 兼容基底并增量叠加；升级与 `restore` 时通过 `[NAWE-...-BEGIN/END]` 定界符精准剥离本补丁、完整保留用户其他扩展功能（追加 `--factory` 可一键洗回官方纯净原版）。
+  4. **渲染层与子帧防冲突体系全面加固**：
+     - 互通 `translate="no"` / `.notranslate` / `[data-notranslate]` 与中文 `aria-label` 免疫规则，自家悬浮球与 Toast 自带防翻译标记；
+     - 新增单节点高频改写乒乓熔断器、外部二次篡改温和提示及 `processTextRun` 拆分节点断裂自动复位，杜绝死循环与半截文字残留；
+     - 默认尊重 `closed` Shadow DOM 封闭边界，修复主进程 `Tray` Proxy `instanceof` 原型链；
+     - 修复 `buildMainHookModuleSource` 中 `module.exports.boot` 导出断层导致主进程钩子静默未启动的问题，并统一 `installMainHook` 与 `createElectronProxy` 共享状态防止重复注册监听器或二次包装 `protocol.handle('plugin')`；
+     - 恢复并加固 `plugin://` 与官方回环 Sidecar 侧边面板安全注入：惰性解析 `protocol.handle('plugin')`（支持分区 `Session`、清理 `Transfer-Encoding: chunked` / `Content-Encoding` / `Connection` 传输头与 `Cache-Control: no-store` 防缓存），优化 `electronProxy` 描述符转发以零提前求值惰性 C++ Getter，新增 `did-frame-navigate`（带多段短延迟幂等重试）+ `frame-created` → `dom-ready` 绕过 OOPIF 换帧与外部字体加载阻塞，并通过 `data-nawe-subframe-active` 实现 Isolated/Main World 跨世界幂等锁定；同时通过 `extensions:send-authorities` 与 `window.sidecar` / `script[src="/preload.js"]` / `[data-testid^="swarm-"]` 正向门控精准放行 `127.0.0.1` Sidecar 子帧，严禁污染用户本地 `localhost:*` 开发预览端口；同源 `<iframe>` 新增五层守卫保护 Generative UI / `srcdoc` 沙盒，`postMessage` 改为按握手定向同步以零打扰 MCP Apps；
+     - 补充覆盖 Antigravity `2.36.x` Swarm 协作看板与插件详情页、应用市场「科学研究」（6 个插件）与「更多插件」卡片/技能/README 详情页、归档通知 Markdown 弹窗（含内联图标）、新建项目悬浮提示、创建项目/远程连接云端资源挂载说明，以及模型低额度/耗尽悬浮提示。
+
 ## v1.0.9 (2026-11-28) · `d8729b0`
 
 - **适配版本**：Google Antigravity `2.36.0`

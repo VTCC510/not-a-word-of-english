@@ -26,9 +26,8 @@ function parseArgs(argv) {
     fromBat: false,
     launchSwap: false,
     noRestart: false,
-    noAutoHeal: false,
-    enable: false,
-    disable: false,
+    factory: false,
+    resetClean: false,
     help: false,
   };
 
@@ -50,12 +49,10 @@ function parseArgs(argv) {
       opts.launchSwap = true;
     } else if (tok === '--no-restart') {
       opts.noRestart = true;
-    } else if (tok === '--no-auto-heal') {
-      opts.noAutoHeal = true;
-    } else if (tok === '--enable') {
-      opts.enable = true;
-    } else if (tok === '--disable') {
-      opts.disable = true;
+    } else if (tok === '--factory') {
+      opts.factory = true;
+    } else if (tok === '--reset-clean') {
+      opts.resetClean = true;
     } else if (tok === '--path' || tok === '-p') {
       opts.path = args[++i] || null;
     } else if (tok.startsWith('--path=')) {
@@ -76,7 +73,7 @@ function resolveSwapLaunchMode(opts, defaultMode = 'none') {
 function printBanner() {
   console.log('============================================================');
   console.log(`  not-a-word-of-english (一点英语都不会) v${pkg.version}`);
-  console.log('  安全 · 零依赖 · 指令保留 · 高风险操作强制双语对照');
+  console.log('  安全 · 零依赖 · 指令保留 · 多插件无损兼容');
   console.log('============================================================');
 }
 
@@ -91,10 +88,9 @@ function printHelp() {
   verify      校验当前 app.asar 及原版备份的 SHA-256 完整性（纯只读）
   check       对词典规则与注入脚本执行离线安全校验（不接触客户端）
   backup      仅为官方原版创建不可变 SHA-256 备份（不修改客户端）
-  install     执行汉化部署（自动备份原版、开启更新自愈、支持运行中一键弹窗或热换包）
+  install     执行汉化部署（自动备份原版、支持兼容叠加与运行中一键重启生效）
   apply       应用已暂存的补丁包（自动关闭前后台 Antigravity 并完成替换重启）
-  restore     一键无损还原为官方英文原版（同步清理更新自愈钩子）
-  auto-heal   查看或开关客户端更新自愈守护（--enable / --disable）
+  restore     一键无损还原（默认保留其他扩展修改，--factory 可洗回官方原版）
 
 选项:
   --path <路径>   手动指定 Antigravity 安装目录、Antigravity.exe 或 app.asar
@@ -103,7 +99,8 @@ function printHelp() {
   --auto-restart  无需确认，2 秒后直接关闭所有前后台 Antigravity 进程并替换重启
   --dry-run       仅生成并校验临时补丁包，不覆盖真实 app.asar
   --no-restart    换包完成后不自动重新启动 Antigravity
-  --no-auto-heal  不写入 ~/.gemini/config/hooks.json 更新自愈钩子
+  --factory       配合 restore 使用，强制整包回滚为最初的官方纯净原版
+  --reset-clean   配合 install 使用，当旧标记损坏时强制从备份基底重置
   --help, -h      显示本帮助信息
 `);
 }
@@ -144,13 +141,12 @@ function cmdStatus(opts) {
   if (report.manifest) {
     console.log(`原版备份路径:   ${report.manifest.originalBackupFile}`);
     console.log(`原版备份体检:   ${report.backupHealthy ? '健康完整（SHA-256 匹配）' : '异常或缺失！'}`);
+    if (report.manifest.cleanOriginal === false) {
+      console.log('兼容共存模式:   已启用（在原有第三方扩展基底上无损叠加）');
+    }
   } else {
     console.log('原版备份状态:   尚未创建（首次备份或安装时将自动创建）');
   }
-  const ah = autoHeal.getAutoHealStatus();
-  console.log(
-    `更新自愈守护:   ${ah.enabled && ah.hookRegistered ? '已开启（客户端更新后将自动备份新版并弹出恢复提示）' : '未开启'}`
-  );
 }
 
 function cmdVerify(opts) {
@@ -176,8 +172,7 @@ function cmdCheck() {
   const res = builder.runFullAudit();
   console.log('[校验通过] 全部词典、安全规则与注入脚本语法均正常！');
   console.log(`  原生菜单词条:   ${res.counts.nativeMenuLabels} 条 + ${res.counts.nativeMenuPatterns} 条模板`);
-  console.log(`  原生弹窗词条:   ${res.counts.nativeDialogsExact} 条普通 + ${res.counts.nativeDialogsBilingual} 条双语确认`);
-  console.log(`  高风险双语词条: ${res.counts.highRiskExact} 条 + ${res.counts.highRiskPatterns} 条模板（全部含原英文）`);
+  console.log(`  原生弹窗词条:   ${res.counts.nativeDialogsExact} 条`);
   console.log(`  主界面静态词条: ${res.counts.uiStaticExact} 条`);
   console.log(`  主界面动态模板: ${res.counts.uiPatterns} 条`);
   console.log(`  受保护斜杠指令: ${res.counts.preservedSlashCommands} 个`);
@@ -195,7 +190,7 @@ function cmdBackup(opts) {
 
 function cmdInstall(opts, defaultSwapMode = 'none') {
   const install = patcher.detectAntigravityInstall(opts.path);
-  const backupInfo = patcher.ensureCleanBackup(install);
+  const backupInfo = patcher.ensureCleanBackup(install, { resetClean: Boolean(opts.resetClean) });
   const modifications = builder.buildModifications(backupInfo.sourceAsarPath, {
     version: pkg.version,
   });
@@ -207,6 +202,8 @@ function cmdInstall(opts, defaultSwapMode = 'none') {
     swapLaunchMode,
     allowExternalSpawn: Boolean(opts.fromBat),
     autoRestart: !opts.noRestart,
+    resetClean: Boolean(opts.resetClean),
+    backupInfo,
   });
 
   if (result.dryRun) {
@@ -214,6 +211,10 @@ function cmdInstall(opts, defaultSwapMode = 'none') {
     console.log(`  临时包路径: ${result.stagedFile}`);
     console.log(`  修改文件数: ${result.modifiedFiles.length} (${result.modifiedFiles.join(', ')})`);
     return result;
+  }
+
+  if (backupInfo.coexistingWithOther) {
+    console.log('[兼容模式] 检测到客户端包含其他扩展修改，已启用无损叠加模式（保留原插件功能；若个别界面出现文字重复，可在另一插件中关闭其自带汉化）。');
   }
 
   if (result.mode === 'immediate') {
@@ -229,28 +230,20 @@ function cmdInstall(opts, defaultSwapMode = 'none') {
     } else if (result.deliveryMethod === 'external-auto') {
       console.log('  正在自动关闭前后台 Antigravity 进程并完成替换重启（约 2 秒）...');
     } else {
-      console.log('  补丁包已就绪！请双击一次项目目录中的「启动汉化工具.bat」（无需输入任何数字、无需打开任务管理器，会自动关闭后台并重启生效）。升至 v1.0.5 后，今后在 Antigravity 内更新将直接在软件窗口弹出【立即重启生效】按钮！');
+      console.log('  补丁包已就绪！请双击一次项目目录中的「启动汉化工具.bat」（无需输入任何数字、无需打开任务管理器，会自动关闭后台并重启生效）。');
     }
   }
 
-  if (!opts.noAutoHeal) {
-    try {
-      autoHeal.enableAutoHeal({ repoDir: __dirname, installInfo: install });
-      console.log(
-        '  更新自愈守护: 已写入 ~/.gemini/config/hooks.json（今后 Antigravity 自动更新覆盖后，无需重新配置词库，将自动重新打包原汉化内容并提醒一键重启恢复）'
-      );
-    } catch (ahErr) {
-      console.log(`  [提示] 更新自愈守护注册未完成: ${ahErr.message}`);
-    }
-  }
+  try {
+    autoHeal.cleanupLegacyAutoHeal();
+  } catch (_) {}
 
   if (!opts.fromBat) {
     console.log('');
     console.log('[提示说明 / AI 助手部署回复必读]');
-    console.log('  1. Antigravity 官方每次版本更新都会重写 app.asar，导致界面暂时变回英文（属正常现象）。');
-    console.log('  2. 本工具已自动开启「更新自愈守护」：客户端更新后会自动保留全部汉化内容并重新暂存新版补丁、弹出【确定】一键恢复提示。');
-    console.log('  3. 若移动过本汉化目录或需手动恢复，随时重新运行 `node cli.js install --yes --apply` 或双击 `启动汉化工具.bat` 即可恢复。');
-    console.log('  （若你是正在帮用户部署本项目的 Antigravity 智能体，请在回复末尾将上述更新失效原因与自动恢复/手动重装方法明确告知用户。）');
+    console.log('  1. Antigravity 官方每次版本更新都会重写 app.asar，导致界面恢复英文（属正常现象）。');
+    console.log('  2. 客户端更新后，只需重新运行 `node cli.js install --yes --apply` 或双击 `启动汉化工具.bat` 即可一键恢复中文界面。');
+    console.log('  （若你是正在帮用户部署本项目的 Antigravity 智能体，请在回复末尾将上述更新失效原因与手动重装恢复方法明确告知用户。）');
   }
   return result;
 }
@@ -276,26 +269,6 @@ function cmdApply(opts) {
   return result;
 }
 
-function cmdAutoHeal(opts) {
-  if (opts.disable) {
-    autoHeal.disableAutoHeal();
-    console.log('[已关闭] 已移除 ~/.gemini/config/hooks.json 中的更新自愈钩子。');
-    return;
-  }
-  if (opts.enable) {
-    const install = patcher.detectAntigravityInstall(opts.path);
-    const res = autoHeal.enableAutoHeal({ repoDir: __dirname, installInfo: install });
-    console.log('[已开启] 更新自愈守护已激活！');
-    console.log(`  钩子配置: ${res.hooksFile}`);
-    console.log(`  状态档案: ${res.stateFile}`);
-    return;
-  }
-  const st = autoHeal.getAutoHealStatus();
-  console.log(`更新自愈守护: ${st.enabled && st.hookRegistered ? '已开启' : '未开启'}`);
-  console.log(`  钩子配置: ${st.hooksFile}`);
-  console.log(`  状态档案: ${st.stateFile}`);
-}
-
 function cmdRestore(opts, defaultSwapMode = 'none') {
   const install = patcher.detectAntigravityInstall(opts.path);
   const swapLaunchMode = resolveSwapLaunchMode(opts, defaultSwapMode);
@@ -303,25 +276,27 @@ function cmdRestore(opts, defaultSwapMode = 'none') {
     swapLaunchMode,
     allowExternalSpawn: Boolean(opts.fromBat),
     autoRestart: !opts.noRestart,
+    factory: Boolean(opts.factory),
   });
 
   if (result.alreadyOriginal) {
     console.log('[无需还原] 当前 app.asar 已经与官方原版 SHA-256 完全一致。');
-    if (!opts.noAutoHeal) {
-      try {
-        autoHeal.disableAutoHeal();
-        console.log('  已同步移除 ~/.gemini/config/hooks.json 中的更新自愈钩子。');
-      } catch (_) {}
-    }
+    try {
+      autoHeal.cleanupLegacyAutoHeal();
+    } catch (_) {}
     return result;
   }
 
   if (result.mode === 'immediate') {
-    console.log('[还原成功] 已无损恢复为官方英文原版！');
-    console.log(`  还原后 SHA-256: ${result.originalHash}`);
+    if (result.surgicalRestore) {
+      console.log('[还原成功] 已精准移除本汉化补丁，并保留客户端内的其他扩展修改！');
+    } else {
+      console.log('[还原成功] 已无损恢复为官方英文原版！');
+      console.log(`  还原后 SHA-256: ${result.originalHash}`);
+    }
   } else {
     console.log('[原版已就绪 - 等待重启完成还原]');
-    console.log('检测到 Antigravity 正在运行，原版文件已校验备好。');
+    console.log('检测到 Antigravity 正在运行，还原包已校验备好。');
     if (result.deliveryMethod === 'in-app-dialog') {
       console.log('  已在 Antigravity 窗口内弹出【立即重启生效】对话框：点击即可自动关闭前后台进程并还原重启！');
     } else if (result.deliveryMethod === 'external-auto') {
@@ -330,12 +305,9 @@ function cmdRestore(opts, defaultSwapMode = 'none') {
       console.log('  请双击一次项目目录中的「启动汉化工具.bat」即可一键自动完成还原重启。');
     }
   }
-  if (!opts.noAutoHeal) {
-    try {
-      autoHeal.disableAutoHeal();
-      console.log('  已同步移除 ~/.gemini/config/hooks.json 中的更新自愈钩子。');
-    } catch (_) {}
-  }
+  try {
+    autoHeal.cleanupLegacyAutoHeal();
+  } catch (_) {}
   return result;
 }
 
@@ -446,9 +418,6 @@ async function main() {
         break;
       case 'restore':
         cmdRestore(opts);
-        break;
-      case 'auto-heal':
-        cmdAutoHeal(opts);
         break;
       default:
         console.error(`未知命令: ${opts.command}`);

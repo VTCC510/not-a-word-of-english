@@ -15,29 +15,22 @@ const DICT_DIR = path.join(ROOT_DIR, 'dict');
 const SRC_DIR = path.join(ROOT_DIR, 'src');
 
 const MAIN_HOOK_MARKER = '/* [NAWE-MAIN-HOOK-BEGIN] */';
+const MAIN_HOOK_END_MARKER = '/* [NAWE-MAIN-HOOK-END] */';
 const PRELOAD_MARKER = '/* [NAWE-PRELOAD-ENGINE-BEGIN] */';
+const PRELOAD_END_MARKER = '/* [NAWE-PRELOAD-ENGINE-END] */';
 
 function loadJson(filePath) {
   return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
 /**
- * 校验全部词典与安全规则：确保无坏正则、高风险双语词条均保留英文、受保护斜杠指令未被误改。
+ * 校验全部词典与安全规则：确保无坏正则、受保护斜杠指令未被误改。
  */
 function loadAndValidateDictionaries(dictDir = DICT_DIR) {
   const nativeMenu = loadJson(path.join(dictDir, 'native-menu.json'));
   const sandboxRules = loadJson(path.join(dictDir, 'sandbox-rules.json'));
-  const highRiskBilingual = loadJson(path.join(dictDir, 'high-risk-bilingual.json'));
   const uiStatic = loadJson(path.join(dictDir, 'ui-static.json'));
   const uiPatterns = loadJson(path.join(dictDir, 'ui-patterns.json'));
-
-  for (const [en, zh] of Object.entries(highRiskBilingual.exact || {})) {
-    if (!/[A-Za-z]/.test(zh)) {
-      throw new Error(
-        `安全校验失败：high-risk-bilingual.json 中 "${en}" 的译文 "${zh}" 未保留英文原文！`
-      );
-    }
-  }
 
   const protectedCmds = new Set(
     (sandboxRules.preservedSlashCommands || []).map((c) => `/${String(c).toLowerCase()}`)
@@ -53,7 +46,6 @@ function loadAndValidateDictionaries(dictDir = DICT_DIR) {
   const allPatternLists = [
     nativeMenu.menuPatterns,
     nativeMenu.dialogs && nativeMenu.dialogs.patterns,
-    highRiskBilingual.patterns,
     uiPatterns.patterns,
   ];
   for (const list of allPatternLists) {
@@ -70,7 +62,6 @@ function loadAndValidateDictionaries(dictDir = DICT_DIR) {
   return {
     nativeMenu,
     sandboxRules,
-    highRiskBilingual,
     uiStatic,
     uiPatterns,
   };
@@ -83,12 +74,13 @@ function buildMainHookModuleSource(dicts) {
     mainHookSrc,
     '',
     'const NAWE_NATIVE_DICT = ' + JSON.stringify(dicts.nativeMenu) + ';',
-    'exports.boot = function bootNaweMainHook(electron) {',
+    'const __naweMainApi = (typeof module === "object" && module && module.exports) ? module.exports : exports;',
+    '__naweMainApi.boot = function bootNaweMainHook(electron) {',
     '  try {',
-    '    if (typeof exports.installModuleLoadHook === "function") {',
-    '      exports.installModuleLoadHook(require("module"), NAWE_NATIVE_DICT);',
+    '    if (typeof __naweMainApi.installModuleLoadHook === "function") {',
+    '      __naweMainApi.installModuleLoadHook(require("module"), NAWE_NATIVE_DICT);',
     '    }',
-    '    return exports.installMainHook(electron, NAWE_NATIVE_DICT);',
+    '    return __naweMainApi.installMainHook(electron, NAWE_NATIVE_DICT);',
     '  } catch (_) {',
     '    return { installed: false, reason: "caught-error" };',
     '  }',
@@ -97,11 +89,10 @@ function buildMainHookModuleSource(dicts) {
   ].join('\n');
 }
 
-function buildPreloadInjectionSource(dicts, { version = '1.0.0' } = {}) {
+function buildPreloadInjectionSource(dicts, { version = '2.0.0' } = {}) {
   const domEngineSrc = fs.readFileSync(path.join(SRC_DIR, 'dom-engine.js'), 'utf8');
   const rendererBundle = {
     sandboxRules: dicts.sandboxRules,
-    highRiskBilingual: dicts.highRiskBilingual,
     uiStatic: dicts.uiStatic,
     uiPatterns: dicts.uiPatterns,
     nativeMenu: dicts.nativeMenu,
@@ -140,11 +131,32 @@ function buildFramePreloadSource(preloadPayload) {
     '    var isSub = false;',
     '    try { isSub = Boolean(window.top && window.top !== window); } catch (_) { isSub = true; }',
     '    if (!isSub) return;',
+    '    var docEl = window.document && window.document.documentElement;',
+    '    if (docEl && typeof docEl.getAttribute === "function" && docEl.getAttribute("data-nawe-subframe-active") === "1") return;',
     '    var proto = String(window.location.protocol || "").toLowerCase();',
     '    var host = String(window.location.hostname || "").toLowerCase();',
-    '    var allowed = proto === "plugin:" || ((proto === "http:" || proto === "https:") && (host === "127.0.0.1" || host === "localhost" || host === "[::1]" || host === "::1"));',
-    '    if (!allowed) return;',
+    '    if (proto === "plugin:") {',
     preloadPayload,
+    '      return;',
+    '    }',
+    '    var isLoopback = (proto === "http:" || proto === "https:") && (host === "127.0.0.1" || host === "localhost" || host === "[::1]" || host === "::1");',
+    '    if (!isLoopback) return;',
+    '    var runIfSidecar = function () {',
+    '      try {',
+    '        if (window.__naweDomEngineController__) return;',
+    '        var doc = window.document;',
+    '        var dEl = doc && doc.documentElement;',
+    '        if (dEl && typeof dEl.getAttribute === "function" && dEl.getAttribute("data-nawe-subframe-active") === "1") return;',
+    '        var hasSidecarMarker = Boolean(window.sidecar || (doc && typeof doc.querySelector === "function" && doc.querySelector(\'script[src="/preload.js"], [data-testid^="swarm-"]\')));',
+    '        if (!hasSidecarMarker) return;',
+    preloadPayload,
+    '      } catch (_) {}',
+    '    };',
+    '    if (window.document && window.document.readyState !== "loading") {',
+    '      runIfSidecar();',
+    '    } else if (typeof window.addEventListener === "function") {',
+    '      window.addEventListener("DOMContentLoaded", runIfSidecar, { once: true });',
+    '    }',
     '  } catch (_) {}',
     '})();',
     '/* [NAWE-FRAME-PRELOAD-END] */',
@@ -178,6 +190,111 @@ function patchMainJsSource(origMainJs) {
     return strictMatch[1] + injectLine + origMainJs.slice(strictMatch[1].length);
   }
   return injectLine + origMainJs;
+}
+
+/**
+ * 精准剥离 dist/main.js 中的 NAWE 主进程注入标记段，保留其他第三方扩展修改。
+ */
+function stripMainJsSource(mainJs) {
+  if (typeof mainJs !== 'string') {
+    throw new Error('源 main.js 内容无效。');
+  }
+  const hasBegin = mainJs.includes(MAIN_HOOK_MARKER);
+  const hasEnd = mainJs.includes(MAIN_HOOK_END_MARKER);
+  if (hasBegin !== hasEnd) {
+    throw new Error(
+      '检测到 dist/main.js 中的汉化边界标记不完整，为保护其他插件已中止自动剥离（可使用 --reset-clean 重置）。'
+    );
+  }
+  if (!hasBegin) return mainJs;
+  return mainJs.replace(
+    /\/\* \[NAWE-MAIN-HOOK-BEGIN\] \*\/[\s\S]*?\/\* \[NAWE-MAIN-HOOK-END\] \*\/\r?\n?/g,
+    ''
+  );
+}
+
+/**
+ * 精准剥离 preload 脚本中的 NAWE 渲染层注入标记段及 context-menu 包装，保留其他扩展改动。
+ */
+function stripPreloadJsSource(preloadJs) {
+  if (typeof preloadJs !== 'string') {
+    throw new Error('源 preload 脚本内容无效。');
+  }
+  const hasBegin = preloadJs.includes(PRELOAD_MARKER);
+  const hasEnd = preloadJs.includes(PRELOAD_END_MARKER);
+  if (hasBegin !== hasEnd) {
+    throw new Error(
+      '检测到 preload 脚本中的汉化边界标记不完整，为保护其他插件已中止自动剥离（可使用 --reset-clean 重置）。'
+    );
+  }
+
+  let out = preloadJs.replace(
+    /\(typeof globalThis\.__naweTranslateContextMenuItems === "function" \? globalThis\.__naweTranslateContextMenuItems\(([A-Za-z_$][\w$]*)\) : \1\)/g,
+    '$1'
+  );
+
+  if (!hasBegin) return out;
+
+  const beginIdx = out.indexOf(PRELOAD_MARKER);
+  const endIdx = out.indexOf(PRELOAD_END_MARKER, beginIdx + PRELOAD_MARKER.length);
+  if (beginIdx === -1 || endIdx === -1) {
+    throw new Error(
+      '检测到 preload 脚本中的汉化边界标记顺序异常，为保护其他插件已中止自动剥离（可使用 --reset-clean 重置）。'
+    );
+  }
+
+  let cutStart = beginIdx;
+  if (cutStart > 0 && out[cutStart - 1] === '\n') {
+    cutStart -= 1;
+    if (cutStart > 0 && out[cutStart - 1] === '\r') {
+      cutStart -= 1;
+    }
+  }
+  let cutEnd = endIdx + PRELOAD_END_MARKER.length;
+  if (out[cutEnd] === '\r') cutEnd += 1;
+  if (out[cutEnd] === '\n') cutEnd += 1;
+
+  const before = out.slice(0, cutStart);
+  const after = out.slice(cutEnd);
+  if (!after) return before;
+  if (!before) return after;
+  return before + '\n' + after;
+}
+
+/**
+ * 基于当前 app.asar 构建“手术刀式仅移除本汉化”的增量修改 Map（保留一切第三方扩展内容）。
+ */
+function buildStripModifications(asarPath) {
+  const modifications = new Map();
+  for (const delEntry of ['.nawe-meta.json', 'dist/nawe-main-hook.js', 'dist/nawe-frame-preload.js']) {
+    if (asar.readFileText(asarPath, delEntry) !== null) {
+      modifications.set(delEntry, null);
+    }
+  }
+
+  const curMain = asar.readFileText(asarPath, 'dist/main.js');
+  if (curMain !== null) {
+    const strippedMain = stripMainJsSource(curMain);
+    if (strippedMain !== curMain) {
+      modifications.set('dist/main.js', strippedMain);
+    }
+  }
+
+  for (const preloadRel of [
+    'dist/preload.js',
+    'dist/ideInstall/wizardPreload.js',
+    'dist/remote/sshPromptPreload.js',
+  ]) {
+    const curPreload = asar.readFileText(asarPath, preloadRel);
+    if (curPreload !== null) {
+      const strippedPreload = stripPreloadJsSource(curPreload);
+      if (strippedPreload !== curPreload) {
+        modifications.set(preloadRel, strippedPreload);
+      }
+    }
+  }
+
+  return modifications;
 }
 
 function buildModifications(sourceAsarPath, options = {}) {
@@ -217,8 +334,6 @@ function buildModifications(sourceAsarPath, options = {}) {
  */
 function runFullAudit(dictDir = DICT_DIR) {
   const dicts = loadAndValidateDictionaries(dictDir);
-  const hrKeys = new Set(Object.keys(dicts.highRiskBilingual.exact || {}));
-  const overlap = Object.keys(dicts.uiStatic.exact || {}).filter((k) => hrKeys.has(k));
 
   const mainSrc = buildMainHookModuleSource(dicts);
   const preloadSrc = buildPreloadInjectionSource(dicts, { version: 'audit' });
@@ -231,20 +346,34 @@ function runFullAudit(dictDir = DICT_DIR) {
     throw new Error('安全审计失败：渲染层注入脚本中检测到 require() 调用。');
   }
 
+  // 对称可逆剥离自检
+  const sampleMain = '"use strict";\nconst electron = require("electron");\n';
+  if (stripMainJsSource(patchMainJsSource(sampleMain)) !== sampleMain) {
+    throw new Error('安全审计失败：dist/main.js 注入/剥离未保持字节级可逆。');
+  }
+  const samplePreload = 'const fn = (items) => invoke("window:show-context-menu", items);\n';
+  if (stripPreloadJsSource(patchPreloadJsSource(samplePreload, preloadSrc)) !== samplePreload) {
+    throw new Error('安全审计失败：dist/preload.js 注入/剥离未保持字节级可逆。');
+  }
+
+  // 验证 nawe-main-hook.js 作为 CommonJS 模块加载时必须导出 boot 函数
+  const testMod = { exports: {} };
+  const testLoader = new Function('exports', 'require', 'module', '__filename', '__dirname', mainSrc);
+  testLoader(testMod.exports, require, testMod, 'nawe-main-hook.js', '.');
+  if (typeof testMod.exports.boot !== 'function') {
+    throw new Error('安全审计失败：nawe-main-hook.js 未在 module.exports 上导出 boot 函数。');
+  }
+
   return {
     ok: true,
     counts: {
       nativeMenuLabels: Object.keys(dicts.nativeMenu.menuLabels || {}).length,
       nativeMenuPatterns: (dicts.nativeMenu.menuPatterns || []).length,
       nativeDialogsExact: Object.keys((dicts.nativeMenu.dialogs && dicts.nativeMenu.dialogs.exact) || {}).length,
-      nativeDialogsBilingual: Object.keys((dicts.nativeMenu.dialogs && dicts.nativeMenu.dialogs.bilingualConfirm) || {}).length,
-      highRiskExact: Object.keys(dicts.highRiskBilingual.exact || {}).length,
-      highRiskPatterns: (dicts.highRiskBilingual.patterns || []).length,
       uiStaticExact: Object.keys(dicts.uiStatic.exact || {}).length,
       uiPatterns: (dicts.uiPatterns.patterns || []).length,
       preservedSlashCommands: (dicts.sandboxRules.preservedSlashCommands || []).length,
     },
-    overlapWithHighRisk: overlap,
     payloadSizes: {
       mainHookBytes: Buffer.byteLength(mainSrc, 'utf8'),
       preloadBytes: Buffer.byteLength(preloadSrc, 'utf8'),
@@ -259,6 +388,9 @@ module.exports = {
   buildFramePreloadSource,
   patchPreloadJsSource,
   patchMainJsSource,
+  stripMainJsSource,
+  stripPreloadJsSource,
+  buildStripModifications,
   buildModifications,
   runFullAudit,
 };

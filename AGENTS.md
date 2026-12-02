@@ -15,17 +15,16 @@
 | 路径 | 职责 |
 | :--- | :--- |
 | `cli.js` | 统一 CLI 与交互菜单入口（`status` / `check` / `install` / `apply` / `restore` / `verify`） |
-| `src/main-hook.js` | Electron 主进程原生菜单、动态右键菜单、托盘、系统弹窗与 `plugin://` 注入代理 |
-| `src/dom-engine.js` | 渲染层安全翻译引擎、物理免疫沙盒、抗漂移归一化与右下角 Shadow DOM 语言切换器 |
-| `dict/native-menu.json` | Electron 顶部原生菜单、托盘、右键菜单及系统弹窗（含 `dialogs.bilingualConfirm`）词库 |
+| `src/main-hook.js` | Electron 主进程原生菜单、动态右键菜单、托盘、系统弹窗代理与 `plugin://` 帧注入 |
+| `src/dom-engine.js` | 渲染层安全翻译引擎、物理免疫沙盒、多插件防冲突熔断与右下角 Shadow DOM 语言切换器 |
+| `dict/native-menu.json` | Electron 顶部原生菜单、托盘、右键菜单及系统弹窗词库 |
 | `dict/ui-static.json` | 主界面常规静态文案词库（`exact`） |
 | `dict/ui-patterns.json` | 动态参数模板词库（`patterns`，带 `keywords` 分桶索引） |
-| `dict/high-risk-bilingual.json` | **高风险操作与终端命令授权强制双语词库**（译文必须保留英文原文） |
-| `dict/sandbox-rules.json` | 物理免疫区选择器、斜杠指令白名单、代码特征防误伤与高风险关键词规则 |
+| `dict/sandbox-rules.json` | 物理免疫区选择器、斜杠指令白名单与代码特征防误伤规则 |
 | `tools/asar-lite.js` | 零依赖原生 ASAR 4 字节对齐读写、分块 SHA-256 完整性校验与虚拟补丁引擎 |
-| `tools/build-payload.js` | 词典安全审计与主进程/渲染层自包含注入载荷构建器 |
-| `tools/patcher.js` | 客户端路径探测、SHA-256 防覆写备份、两段式原子换包与一键无损还原 |
-| `tools/auto-heal.js` | 客户端更新自愈守护（`--post-update-watch` + `~/.gemini/config/hooks.json` 钩子） |
+| `tools/build-payload.js` | 词典安全审计、主进程/渲染层注入载荷构建器与定界符可逆剥离器 |
+| `tools/patcher.js` | 客户端路径探测、`.orig.bak`/`.base.bak` 分轨备份、兼容叠加与手术刀式无损还原 |
+| `tools/auto-heal.js` | 旧版 `hooks.json` 残留 Fail-Closed 安全清理桩与 `--session-start` 空操作兼容出口 |
 | `tests/*.test.js` | 基于 Node.js 原生 `node:test` 的全量安全与功能回归测试 |
 
 **必跑验证命令**：
@@ -34,49 +33,38 @@
 
 ---
 
-## 二、四重安全铁律（任何改动严禁突破）
+## 二、三重核心安全铁律（任何改动严禁突破）
 
 1. **斜杠指令与代码标识符原样保护**
    - `dict/sandbox-rules.json` 中的 `preservedSlashCommands`（如 `/goal`、`/grill-me`、`/teamwork`、`/plan`、`/compact`、`/swarm` 等）及 `strictBareCommandSlugs` 绝不可翻译；`dict/ui-static.json` 严禁直接收录受保护的斜杠指令（`build-payload.js` 会拦截报错）。
    - 斜杠补全菜单仅翻译描述文案；路径（Windows/Unix）、URL、邮箱、CLI 参数（`--flag`）、环境变量（`$VAR` / `%VAR%`）、PowerShell Cmdlet、驼峰/下划线/点号标识符、缩写词（`API`/`MCP`/`AST`/`WSL` 等）必须严格屏蔽。
-2. **高风险操作与终端命令授权强制双语对照**
-   - 所有涉及命令审批、沙盒外执行、权限提升、删除、覆盖、退出的提示与按钮，必须放入 `dict/high-risk-bilingual.json`（或 `native-menu.json` 的 `dialogs.bilingualConfirm`），且译文**必须包含英文原文**（如 `允许执行 (Allow)`，`build-payload.js` 会强制校验 `/[A-Za-z]/`）。
-   - `ui-static.json.exact` 与 `high-risk-bilingual.json.exact` 必须保持**零键名重叠**。常规界面按钮（如普通 `Cancel`）译为纯中文，高风险弹窗内自动切换双语对照（如 `取消 (Cancel)`）。
-3. **两级物理免疫沙盒 + Origin 隔离 + Preload 纯净性**
-   - **Origin 隔离**：仅在 Antigravity 本地 Hub UI / 引导页 / `plugin:` / `127.0.0.1` / `localhost` 生效，严禁污染内置浏览器打开的外部网页。
-   - **两级沙盒**：硬免疫区（Monaco 编辑器、Diff、xterm 终端、`pre`/`code`、`contenteditable`、路径面包屑、命令行预览）100% 锁定；正文免疫区（AI 消息正文、流式逐词 `<span>` 片段、文件查看器代码区、文件树、Git 日志）锁定正文，仅穿透明确的 UI 控件（`button`、`[role="menuitem"]` 等）。
-   - **DOM 与 Preload 安全**：绝不增删宿主 React DOM 节点结构，只改文本值与白名单属性（悬浮切换器独立挂载于带 `data-nawe-skip="true"` 的 Shadow DOM）；注入 `preload.js` / `nawe-frame-preload.js` 的载荷**严禁出现 `require()` 调用**（兼容 sandboxed preload）；异常累计达 15 次自动熔断恢复官方英文原版。
-4. **原版备份不可覆写与防第三方污染**
-   - `resources/.nawe-backups/` 按 SHA-256 指纹独立归档官方纯净 `app.asar`。检测到 `.nawe-meta.json`（`patched-by-nawe`）时，重打补丁必须复用已校验的原版备份作基底，绝不拿补丁版覆写原版备份；检测到第三方汉化痕迹则立即拒绝并中止。
+2. **两级物理免疫沙盒 + Origin/子帧隔离 + Preload 纯净性**
+   - **Origin 与子帧隔离**：主引擎仅在 Antigravity 本地 Hub UI / 引导页 / `plugin:` / `127.0.0.1` / `localhost` 生效；`nawe-frame-preload.js` 仅允许 `plugin://` 子帧，严禁污染外部网页与用户本地 `localhost:*` 开发预览端口；同源 `<iframe>` 须经 `shouldPenetrateIframe` 五层守卫拦截 `srcdoc` / `sandbox` / `about:` / 异端口及 `prose-immune` 内的 Generative UI。
+   - **两级沙盒与标准互通**：硬免疫区（Monaco、Diff、xterm、`pre`/`code`、`contenteditable`、路径面包屑、命令行预览、`[translate='no']`、`.notranslate`、`[data-notranslate]`）100% 锁定；正文免疫区（AI 消息正文、流式逐词 `<span>`、文件查看器、文件树、Git 日志）仅穿透明确 UI 控件；尊重 `closed` Shadow DOM 封闭边界。
+   - **DOM 与 Preload 安全**：绝不增删宿主 React DOM 节点结构，只改文本值与白名单属性（悬浮切换器与 Toast 独立挂载且自带防翻译属性）；注入 `preload.js` / `nawe-frame-preload.js` 的载荷**严禁出现 `require()` 调用**；单节点高频乒乓改写自动熔断礼让，全局异常累计 15 次自动熔断恢复英文原版。
+3. **分轨备份与多插件无损兼容共存**
+   - `resources/.nawe-backups/` 将官方纯净包归档为 `.orig.bak`（`cleanOriginal: true`），将已含其他扩展修改的基底归档为 `.base.bak`（`cleanOriginal: false`）；绝不用补丁版覆写原版备份。
+   - 安装默认兼容放行其他修改并增量叠加；升级或 `restore` 时若检测到第三方后装改动，通过 `[NAWE-...-BEGIN/END]` 定界符执行手术刀式剥离，完整保留其他扩展功能（`--factory` 可随时回滚官方纯净原版）。
 
 ---
 
-## 三、历史踩坑与防回归铁律（v1.0.0 ~ v1.0.9 实战总结）
+## 三、历史踩坑与防回归铁律
 
-- **Electron 44+ 冻结模块导出**：主进程必须同时使用 `installModuleLoadHook(require('module'))` + `createElectronProxy` 为不可配置的 `electron` 导出（`Menu`、`ipcMain`、`dialog`、`Tray`、`protocol`）提供符合 ES6 Proxy 不变量的透明代理，不能仅依赖属性覆写。
-- **原生菜单双轨映射**：`Menu.setApplicationMenu` 克隆汉化菜单给系统绘制，但 `Menu.getApplicationMenu` 必须返回原始英文菜单对象，否则会破坏官方异步插入 WSL 菜单、View 缩放及 macOS `check-for-updates` 按英文 label 触发的回调与动态 label 同步。
-- **右键菜单双链路与防递归**：同时代理主进程 `ipcMain.handle('window:show-context-menu')`（保持项 `id` 不变）、渲染层 preload `invoke('window:show-context-menu', ...)` 预翻译，以及 `Menu.buildFromTemplate` / `Menu.prototype.popup`（用 `WeakSet` 标记已汉化菜单防止递归重建）。
-- **`plugin://` 扩展面板（如 Swarm Board）三通道子帧注入与模式同步**：
-  1. `defaultSession.registerPreloadScript({ type: 'frame' })` 注册 `dist/nawe-frame-preload.js`；
-  2. `protocol.handle('plugin')` 拦截 `/preload.js` 注入载荷并删除旧 `content-length` 响应头，避免外部字体阻塞导致首屏漏译；
-  3. `web-contents-created` 监听子帧 `dom-ready` / `did-frame-finish-load` 兜底（跳过 `webview`）。子帧通过 `window.parent.postMessage` 握手同步主窗口 `zh`/`bilingual`/`en` 状态。
-- **拆分文本节点合并与复杂审批防死循环**：合并 JSX 拆分的相邻文本节点时必须严格校验控件边界，防止误伤 `Use` + `Voice` 等独立标签；审批选项含内部单引号、中文路径、换行符及 `$env` 变量时，正则替换严禁触发二次匹配死循环。
-- **三层更新自愈守护（Update Auto-Heal）**：官方 NSIS 更新会覆盖 `app.asar` 并清空 `.nawe-backups`。自愈依赖 `~/.gemini/config/`（`hooks.json` 的 `SessionStart` + `PreInvocation` 钩子与 `.nawe-auto-heal.json`）配合主进程拦截 `updater:quit-and-install` / `updater:apply` 在 `os.tmpdir()` 拉起 `--post-update-watch`。修改 `tools/auto-heal.js` 时**必须非破坏性合并读写 `hooks.json`**，严禁覆盖用户原有其他钩子。
-- **多 Preload 入口覆盖**：`tools/build-payload.js` 除修补 `dist/main.js`、`dist/preload.js` 外，须同步修补 `dist/ideInstall/wizardPreload.js` 与 `dist/remote/sshPromptPreload.js`（如存在）。
+- **Electron 44+ 冻结模块导出与 `Tray` 原型链**：主进程使用 `installModuleLoadHook(require('module'))` + `createElectronProxy` 提供符合 ES6 Proxy 不变量的透明代理；`wrapTrayInstance` 须使用 `Object.create(RealTray.prototype)` 与 `getPrototypeOf` trap 保持 `instanceof` 兼容。
+- **原生菜单双轨映射与右键防递归**：`Menu.setApplicationMenu` 克隆汉化菜单给系统绘制，`Menu.getApplicationMenu` 返回原始英文菜单对象以兼容异步 WSL 菜单、View 缩放及 `check-for-updates`；右键菜单同时代理主进程 `ipcMain.handle('window:show-context-menu')`、preload `invoke` 预翻译与 `Menu.buildFromTemplate` / `Menu.prototype.popup`（`WeakSet` 防递归）。
+- **`plugin://` 扩展面板安全注入与握手同步**：`protocol.handle('plugin')`（含 `createElectronProxy` 中的 `protocolProxy`）仅在无 `'sha256-'`/`'nonce-'` 严格 CSP 时为 `/preload.js` 追加幂等载荷；同步保留 `session.registerPreloadScript({ type: 'frame' })` 与 `web-contents-created` 面向 `plugin://` 沙盒 `<iframe>` 的 `!window.__naweDomEngineController__` 幂等兜底，严禁注入 `localhost:*` 或外部网页；主窗口仅向发来 `__naweQueryMode` 握手的子帧定向同步模式。
+- **多插件防打架与 Fail-Closed 清理**：`processTextRun` 合并相邻文本节点须绑定 `group` 分组并在结构被打断时原子复位；命令授权模板优先于代码护盾中的 `;` 检测以保留换行命令；`tools/auto-heal.js` 清理旧版 `hooks.json` 必须使用 JSONC 词法扫描且解析失败时绝不覆写原文件。
+- **多 Preload 入口覆盖**：`tools/build-payload.js` 同步修补 `dist/main.js`、`dist/preload.js`、`dist/ideInstall/wizardPreload.js` 与 `dist/remote/sshPromptPreload.js`（如存在）。
 
 ---
 
 ## 四、防上下文压缩与日常维护协作铁律
 
 1. **按需查阅与技能触发**：详细历史改动背景请按需查阅根目录 `CHANGELOG.md`。当任务涉及**适配新版 Antigravity 客户端、增删改词典词条、修复漏译/误译、修改核心注入逻辑或发版**时，**必须先阅读 `.agents/skills/nawe-maintenance/SKILL.md`** 按标准 SOP 执行。
-2. **多对话分流与 SemVer 版本号规范（方案 A：一版一对话，发版即归档）**：
-   - 按任务类型与版本开启独立新对话，发版提交后即归档该对话，避免常驻对话堆积历史截图爆上下文：
-     - **`[词条补全]`（漏译补充与译文润色）**：递增修订号 `Patch (1.0.x)`，仅改 `dict/*.json` 与测试；
-     - **`[问题修复]`（Bug、防误伤与自愈热修）**：递增修订号 `Patch (1.0.x)`，局部改 `src/`、`tools/` 或 `dict/sandbox-rules.json`；
-     - **`[上游适配]`（跟进 Antigravity 客户端新版本 UI）**：递增次版本号 `Minor (1.x.0)`，全量排查新面板、新 `plugin://` 子帧、新 Preload 入口与词库；
-     - **`[架构升级]`（重大新特性或底层重构）**：递增主/次版本号 `Major/Minor (2.0.0 / 1.x.0)`。
-3. **同工作区串行闭环防冲突**：同一工作区所有分对话共享本地磁盘文件。**每次在新对话动手改文件前，必须先检查 `git status`**：若发现存在其他对话遗留的未提交改动，先向用户确认处理方式，严禁直接混改覆盖。
-4. **阶段性落盘与收尾闭环**：每次完成功能改动、Bug 修复或版本适配后，收尾前必须完成：
-   - 运行 `node cli.js check` 与 `npm test`，确保全部审计与测试 100% 通过；
-   - 将**改动原因、适配客户端版本、涉及文件及新发现的踩坑边界**同步追加至 `CHANGELOG.md`（发版时一并更新 `package.json` 版本号与 `README.md`；若属全局防回归规则，精简补充至本文件），绝不把关键设计决策仅留在对话上下文中；
-   - 提交完成后提醒用户可将当前对话归档（Archive）；若单次对话轮次过多，先将阶段性结论与待办落盘至文档，再提醒执行 `/compact` 或新开对话。
+2. **多对话分流与 SemVer 版本号规范**：
+   - **`[词条补全]`**：递增修订号 `Patch (2.0.x)`；
+   - **`[问题修复]`**：递增修订号 `Patch (2.0.x)`；
+   - **`[上游适配]`**：递增次版本号 `Minor (2.x.0)`；
+   - **`[架构升级]`**：递增主/次版本号 `Major/Minor`。
+3. **同工作区串行闭环防冲突**：动手改文件前先检查 `git status`，发现遗留未提交改动须先确认。
+4. **阶段性落盘与收尾闭环**：改动完成后须跑通 `node cli.js check` 与 `npm test`，同步更新 `CHANGELOG.md`（发版时更新 `package.json` 与 `README.md`）。

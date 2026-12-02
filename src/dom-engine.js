@@ -173,7 +173,6 @@
   function createDomTranslator(bundle) {
     const safe = bundle && typeof bundle === 'object' ? bundle : {};
     const rules = safe.sandboxRules || {};
-    const highRisk = safe.highRiskBilingual || {};
     const uiStatic = safe.uiStatic || {};
     const uiPatterns = safe.uiPatterns || {};
     const nativeMenu = safe.nativeMenu || {};
@@ -216,10 +215,12 @@
     const controlPenetrationSelectors = Array.isArray(rules.controlPenetrationSelectors)
       ? rules.controlPenetrationSelectors
       : ['button', '[role="button"]'];
-    const highRiskContainerSelectors = Array.isArray(rules.highRiskContainerSelectors)
-      ? rules.highRiskContainerSelectors
-      : ['[role="dialog"]', '[role="alertdialog"]'];
-    const highRiskKeywords = (rules.highRiskKeywords || []).map((k) => String(k).toLowerCase());
+    const proseExemptSelectors = Array.isArray(rules.proseExemptSelectors)
+      ? rules.proseExemptSelectors.filter((s) => typeof s === 'string' && s.trim())
+      : [];
+    const allowedClosedShadowHostSelectors = Array.isArray(rules.allowedClosedShadowHostSelectors)
+      ? rules.allowedClosedShadowHostSelectors
+      : [];
     const preservedSlashCommands = new Set(
       (rules.preservedSlashCommands || []).map((c) => String(c).toLowerCase().replace(/^\//, ''))
     );
@@ -230,20 +231,6 @@
     );
     const preservedAcronyms = new Set((rules.preservedAcronyms || []).map((a) => String(a).toUpperCase()));
     const shellCommandPrefixes = new Set((rules.shellCommandPrefixes || []).map((p) => String(p).toLowerCase()));
-
-    const highRiskExact = new Map(Object.entries(highRisk.exact || {}));
-    const highRiskCanonical = new Map();
-    const highRiskLooseBase = new Map();
-    for (const [k, v] of highRiskExact.entries()) {
-      const canon = canonicalizeKey(k);
-      if (canon && !highRiskCanonical.has(canon)) highRiskCanonical.set(canon, { origKey: k, value: v });
-      const { base, suffix } = splitTrailingPunct(k);
-      const loose = normalizeLooseBase(base);
-      if (loose.length >= 4 && (!highRiskLooseBase.has(loose) || suffix === '')) {
-        highRiskLooseBase.set(loose, { origKey: k, origSuffix: suffix, value: v });
-      }
-    }
-    const highRiskPatterns = compileBucketedPatterns(highRisk.patterns);
 
     const staticExact = new Map(Object.entries(uiStatic.exact || {}));
     const staticLower = new Map();
@@ -256,7 +243,7 @@
       if (canon && !staticCanonical.has(canon)) staticCanonical.set(canon, { origKey: k, value: v });
       const { base, suffix } = splitTrailingPunct(k);
       const loose = normalizeLooseBase(base);
-      if (loose.length >= 4 && !highRiskLooseBase.has(loose)) {
+      if (loose.length >= 4) {
         const existingLoose = staticLooseBase.get(loose);
         if (!existingLoose || (existingLoose.origSuffix !== '' && suffix === '')) {
           staticLooseBase.set(loose, { origKey: k, origSuffix: suffix, value: v });
@@ -311,13 +298,13 @@
       if (parts.length >= 2) {
         const first = parts[0];
         if (first === first.toLowerCase() && shellCommandPrefixes.has(first)) {
-          if (!staticExact.has(trimmed) && !highRiskExact.has(trimmed)) {
+          if (!staticExact.has(trimmed)) {
             return true;
           }
         }
       }
 
-      if (/[{}[\];]/.test(trimmed) && !staticExact.has(trimmed) && !highRiskExact.has(trimmed)) {
+      if (/[{}[\];]/.test(trimmed) && !staticExact.has(trimmed)) {
         return true;
       }
 
@@ -355,7 +342,6 @@
         return { translated: rawText, changed: false, reason: 'whitespace' };
       }
 
-      const isHighRisk = Boolean(ctx && ctx.isHighRisk);
       const controlOnly = Boolean(ctx && ctx.controlOnly);
       const precededBySlash = Boolean(ctx && ctx.precededBySlash);
       const bilingualAll = Boolean(ctx && ctx.bilingualAll);
@@ -383,65 +369,60 @@
         return { translated: rawText, changed: false, reason: 'slash-command-preserved' };
       }
 
-      // 2. 高风险双语词典优先（强制保留英文原文对照，全长度抗排版/大小写漂移）
-      if (highRiskExact.has(trimmed)) {
-        const out = preserveWhitespace(rawText, highRiskExact.get(trimmed));
-        return { translated: out, changed: out !== rawText, reason: 'high-risk-exact' };
-      }
-      const canonTrimmed = canonicalizeKey(trimmed);
-      if (!isCodeLikeForCanonical(trimmed) && highRiskCanonical.has(canonTrimmed)) {
-        const hit = highRiskCanonical.get(canonTrimmed);
-        const out = preserveWhitespace(rawText, hit.value);
-        return { translated: out, changed: out !== rawText, reason: 'high-risk-canonical' };
-      }
-      const hrPatternHit =
-        matchBucketedPatterns(trimmed, highRiskPatterns) ||
-        matchBucketedPatterns(normalizeTypographyPreserveCase(trimmed), highRiskPatterns);
-      if (hrPatternHit) {
-        const out = preserveWhitespace(rawText, hrPatternHit);
-        return { translated: out, changed: out !== rawText, reason: 'high-risk-pattern' };
-      }
-
-      // 3. L1 精确词条直命中（含长说明与内置技能完整描述，O(1) 极速匹配）
+      // 2. L1 精确词条直命中（含长说明与内置技能完整描述，O(1) 极速匹配）
       if (staticExact.has(trimmed)) {
         const exactHit = staticExact.get(trimmed);
-        const wantBilingual = isHighRisk || bilingualAll;
-        const finalText = wantBilingual ? ensureBilingual(exactHit, trimmed) : exactHit;
+        const finalText = bilingualAll ? ensureBilingual(exactHit, trimmed) : exactHit;
         const out = preserveWhitespace(rawText, finalText);
         return {
           translated: out,
           changed: out !== rawText,
-          reason: isHighRisk ? 'high-risk-upgraded' : bilingualAll ? 'bilingual-static' : 'static-exact',
+          reason: bilingualAll ? 'bilingual-static' : 'static-exact',
         };
       }
 
       // 3.2 L1 全长度规范化索引命中（抵抗客户端更新导致的弯引号、省略号、大小写、多行换行与连接符微调）
+      const canonTrimmed = canonicalizeKey(trimmed);
       if (!isCodeLikeForCanonical(trimmed) && staticCanonical.has(canonTrimmed)) {
         const canonHit = staticCanonical.get(canonTrimmed).value;
-        const wantBilingual = isHighRisk || bilingualAll;
-        const finalText = wantBilingual ? ensureBilingual(canonHit, trimmed) : canonHit;
+        const finalText = bilingualAll ? ensureBilingual(canonHit, trimmed) : canonHit;
         const out = preserveWhitespace(rawText, finalText);
         return {
           translated: out,
           changed: out !== rawText,
-          reason: isHighRisk ? 'high-risk-upgraded' : bilingualAll ? 'bilingual-canonical' : 'static-canonical',
+          reason: bilingualAll ? 'bilingual-canonical' : 'static-canonical',
         };
       }
 
-      // 3.5 长英文 UI/技能说明（>320 字符或含换行，仅允许锚定英文句子命中分桶模板）
+      // 3.5 显式授权/操作确认句式优先匹配分桶模板（保留命令内换行符，并避免命令参数中的分号/环境变量触发代码护盾误拦截）
+      if (/^(?:Yes,\s+(?:and\s+)?(?:always\s+)?allow|Requesting\s+permission\s+to|Always\s+allow|Delete\s+side\s+question:|Allow\s+)/i.test(trimmed)) {
+        const authPatternHit =
+          matchBucketedPatterns(trimmed, compiledUiPatterns) ||
+          matchBucketedPatterns(normalizeTypographyPreserveCase(trimmed), compiledUiPatterns);
+        if (authPatternHit) {
+          const finalText = bilingualAll ? ensureBilingual(authPatternHit, trimmed) : authPatternHit;
+          const out = preserveWhitespace(rawText, finalText);
+          return {
+            translated: out,
+            changed: out !== rawText,
+            reason: bilingualAll ? 'bilingual-pattern' : 'ui-pattern',
+          };
+        }
+      }
+
+      // 3.6 长英文 UI/技能说明（>320 字符或含换行，仅允许锚定英文句子命中分桶模板）
       if (!controlOnly && (trimmed.length > 320 || trimmed.includes('\n')) && trimmed.length <= 1600 && /^[A-Z(]/.test(trimmed)) {
         const normalizedLong = normalizeTypographyPreserveCase(trimmed);
         const longPatternHit =
           matchBucketedPatterns(trimmed.replace(/\s+/g, ' '), compiledUiPatterns) ||
           matchBucketedPatterns(normalizedLong, compiledUiPatterns);
         if (longPatternHit) {
-          const wantBilingual = isHighRisk || bilingualAll;
-          const finalText = wantBilingual ? ensureBilingual(longPatternHit, normalizedLong) : longPatternHit;
+          const finalText = bilingualAll ? ensureBilingual(longPatternHit, normalizedLong) : longPatternHit;
           const out = preserveWhitespace(rawText, finalText);
           return {
             translated: out,
             changed: out !== rawText,
-            reason: isHighRisk ? 'high-risk-pattern-upgraded' : bilingualAll ? 'bilingual-pattern' : 'ui-pattern-long',
+            reason: bilingualAll ? 'bilingual-pattern' : 'ui-pattern-long',
           };
         }
       }
@@ -455,35 +436,27 @@
       if (!CJK_RE.test(trimmed)) {
         if (trimmed.length <= 64 && staticLower.has(trimmed.toLowerCase())) {
           const ciHit = staticLower.get(trimmed.toLowerCase());
-          const wantBilingual = isHighRisk || bilingualAll;
-          const finalText = wantBilingual ? ensureBilingual(ciHit, trimmed) : ciHit;
+          const finalText = bilingualAll ? ensureBilingual(ciHit, trimmed) : ciHit;
           const out = preserveWhitespace(rawText, finalText);
           return {
             translated: out,
             changed: out !== rawText,
-            reason: isHighRisk ? 'high-risk-upgraded' : bilingualAll ? 'bilingual-static' : 'static-exact',
+            reason: bilingualAll ? 'bilingual-static' : 'static-exact',
           };
         }
 
         const { base: inputBase, suffix: inputSuffix } = splitTrailingPunct(trimmed);
         const inputLoose = normalizeLooseBase(inputBase);
         if (inputLoose.length >= 4) {
-          if (highRiskLooseBase.has(inputLoose) && /^[A-Z]/.test(trimmed)) {
-            const hrLoose = highRiskLooseBase.get(inputLoose);
-            const adaptedHr = ensureBilingual(hrLoose.value, trimmed);
-            const out = preserveWhitespace(rawText, adaptedHr);
-            return { translated: out, changed: out !== rawText, reason: 'high-risk-loose' };
-          }
           if (staticLooseBase.has(inputLoose)) {
             const looseHit = staticLooseBase.get(inputLoose);
             const adaptedZh = adaptTranslatedTrailingPunct(looseHit.value, looseHit.origSuffix, inputSuffix);
-            const wantBilingual = isHighRisk || bilingualAll;
-            const finalText = wantBilingual ? ensureBilingual(adaptedZh, trimmed) : adaptedZh;
+            const finalText = bilingualAll ? ensureBilingual(adaptedZh, trimmed) : adaptedZh;
             const out = preserveWhitespace(rawText, finalText);
             return {
               translated: out,
               changed: out !== rawText,
-              reason: isHighRisk ? 'high-risk-upgraded' : bilingualAll ? 'bilingual-loose' : 'static-loose',
+              reason: bilingualAll ? 'bilingual-loose' : 'static-loose',
             };
           }
         }
@@ -501,13 +474,12 @@
             staticLower.get(baseLabel.toLowerCase()) ||
             (staticCanonical.has(baseCanon) ? staticCanonical.get(baseCanon).value : undefined);
           if (baseZh) {
-            const wantBilingual = isHighRisk || bilingualAll;
-            const renderedLabel = wantBilingual ? ensureBilingual(baseZh, baseLabel) : baseZh;
+            const renderedLabel = bilingualAll ? ensureBilingual(baseZh, baseLabel) : baseZh;
             const out = preserveWhitespace(rawText, `${renderedLabel}${shortcutSuffix}`);
             return {
               translated: out,
               changed: out !== rawText,
-              reason: isHighRisk ? 'high-risk-upgraded' : bilingualAll ? 'bilingual-shortcut' : 'static-with-shortcut',
+              reason: bilingualAll ? 'bilingual-shortcut' : 'static-with-shortcut',
             };
           }
         }
@@ -523,26 +495,16 @@
         matchBucketedPatterns(normalized, compiledUiPatterns) ||
         matchBucketedPatterns(normalizeTypographyPreserveCase(trimmed), compiledUiPatterns);
       if (patternHit) {
-        const wantBilingual = isHighRisk || bilingualAll;
-        const finalText = wantBilingual ? ensureBilingual(patternHit, trimmed) : patternHit;
+        const finalText = bilingualAll ? ensureBilingual(patternHit, trimmed) : patternHit;
         const out = preserveWhitespace(rawText, finalText);
         return {
           translated: out,
           changed: out !== rawText,
-          reason: isHighRisk ? 'high-risk-pattern-upgraded' : bilingualAll ? 'bilingual-pattern' : 'ui-pattern',
+          reason: bilingualAll ? 'bilingual-pattern' : 'ui-pattern',
         };
       }
 
       return { translated: rawText, changed: false, reason: 'miss' };
-    }
-
-    function containsHighRiskKeyword(text) {
-      if (!text) return false;
-      const lower = String(text).toLowerCase();
-      for (const kw of highRiskKeywords) {
-        if (lower.includes(kw)) return true;
-      }
-      return false;
     }
 
     function translateMenuItemLabel(rawLabel, { langMode = 'zh' } = {}) {
@@ -583,7 +545,6 @@
 
       if (translated === null) {
         const res = translateText(clean, {
-          isHighRisk: containsHighRiskKeyword(clean),
           controlOnly: false,
           bilingualAll: langMode === 'bilingual',
         });
@@ -622,11 +583,11 @@
       hardImmuneSelectors,
       proseImmuneSelectors,
       controlPenetrationSelectors,
-      highRiskContainerSelectors,
+      proseExemptSelectors,
+      allowedClosedShadowHostSelectors,
       preservedSlashCommands,
       strictBareCommandSlugs,
       looksLikeCodeOrCommand,
-      containsHighRiskKeyword,
       translateText,
       translateMenuItemLabel,
       translateMenuItems,
@@ -645,24 +606,58 @@
       return { installed: false, reason: 'disallowed-origin' };
     }
 
+    let isSubframe = false;
+    try {
+      isSubframe = Boolean(win.top && win.top !== win);
+    } catch (_) {
+      isSubframe = true;
+    }
+    if (isSubframe && doc.documentElement) {
+      try {
+        const rootEl = doc.documentElement;
+        const rootLang = typeof rootEl.getAttribute === 'function' ? String(rootEl.getAttribute('lang') || '') : '';
+        const rootSkip =
+          (typeof rootEl.getAttribute === 'function' &&
+            (rootEl.getAttribute('data-nawe-skip') === 'true' ||
+              rootEl.getAttribute('data-ag-localization-skip') !== null ||
+              rootEl.getAttribute('translate') === 'no')) ||
+          (rootEl.classList && typeof rootEl.classList.contains === 'function' && rootEl.classList.contains('notranslate'));
+        if (rootSkip || /^zh\b/i.test(rootLang)) {
+          return { installed: false, reason: 'subframe-opted-out' };
+        }
+      } catch (_) {}
+    }
+
     const ENGINE_FLAG = '__naweDomEngineController__';
+    const SUBFRAME_DOM_FLAG = 'data-nawe-subframe-active';
     if (win[ENGINE_FLAG]) {
       return { installed: false, reason: 'already-installed', controller: win[ENGINE_FLAG] };
+    }
+    if (
+      isSubframe &&
+      doc.documentElement &&
+      typeof doc.documentElement.getAttribute === 'function' &&
+      doc.documentElement.getAttribute(SUBFRAME_DOM_FLAG) === '1'
+    ) {
+      return { installed: false, reason: 'already-installed-other-world' };
     }
 
     const translator = createDomTranslator(bundle);
     const hardSel = translator.hardImmuneSelectors.join(', ');
     const proseSel = translator.proseImmuneSelectors.join(', ');
     const controlSel = translator.controlPenetrationSelectors.join(', ');
-    const highRiskSel = translator.highRiskContainerSelectors.join(', ');
+    const proseExemptSel = (translator.proseExemptSelectors || []).join(', ');
+    const allowedClosedShadowSel = translator.allowedClosedShadowHostSelectors.join(', ');
 
     const textRecords = new WeakMap();
     const attrRecords = new WeakMap();
+    const nodeStats = new WeakMap();
     const observedRoots = new WeakSet();
     const boundIframes = new WeakSet();
     const activeObservers = [];
     const trackedTextRefs = new Set();
     const trackedAttrRefs = new Set();
+    const registeredSubframes = new Set();
 
     const UI_STREAM_EXCLUDED_SEL =
       '[role="toolbar"], [role="tablist"], [role="menu"], [role="menubar"], [role="listbox"], [role="radiogroup"], [role="dialog"], [role="alertdialog"], nav, header, footer, aside';
@@ -686,15 +681,10 @@
     let enabled = langMode !== 'en';
     let errorCount = 0;
     let tripped = false;
+    let conflictDetected = false;
     let flushScheduled = false;
     const pendingNodes = new Set();
     let widgetSyncUi = null;
-    let isSubframe = false;
-    try {
-      isSubframe = Boolean(win.top && win.top !== win);
-    } catch (_) {
-      isSubframe = true;
-    }
     let subframeMessageHandler = null;
     let parentMessageHandler = null;
 
@@ -767,6 +757,9 @@
       if (proseSel) {
         const proseAncestor = safeClosest(el, proseSel);
         if (proseAncestor) {
+          if (proseExemptSel && safeClosest(el, proseExemptSel)) {
+            return 'normal';
+          }
           const ctrl = controlSel ? safeClosest(el, controlSel) : null;
           if (ctrl && proseAncestor.contains(ctrl)) {
             return 'control';
@@ -777,26 +770,81 @@
       return 'normal';
     }
 
-    function isInHighRiskContext(el) {
-      if (!el || el.nodeType !== 1) return false;
-      if (highRiskSel) {
-        const container = safeClosest(el, highRiskSel);
-        if (container) {
-          const fullText = container.textContent || '';
-          if (fullText.length <= 1600 && translator.containsHighRiskKeyword(fullText)) {
-            return true;
-          }
+    function markConflict() {
+      if (!conflictDetected) {
+        conflictDetected = true;
+        if (typeof widgetSyncUi === 'function') {
+          try { widgetSyncUi(); } catch (_) {}
         }
       }
-      let cur = el.parentElement;
-      for (let depth = 0; cur && depth < 4; depth++) {
-        const txt = cur.textContent || '';
-        if (txt.length <= 600 && translator.containsHighRiskKeyword(txt)) {
-          return true;
-        }
-        cur = cur.parentElement;
+    }
+
+    function isContested(node) {
+      const st = node && nodeStats.get(node);
+      return Boolean(st && st.contested);
+    }
+
+    function recordNodeExternalChange(node) {
+      if (!node) return false;
+      const now = Date.now();
+      let st = nodeStats.get(node);
+      if (!st || now - st.windowStart > 1000) {
+        st = { count: 1, windowStart: now, contested: Boolean(st && st.contested) };
+      } else {
+        st.count += 1;
       }
-      return false;
+      if (st.count > 4) {
+        st.contested = true;
+        markConflict();
+      }
+      nodeStats.set(node, st);
+      return st.contested;
+    }
+
+    function dissolveGroup(group) {
+      if (!group || group.dissolved || !Array.isArray(group.nodes)) return;
+      group.dissolved = true;
+      for (let i = 0; i < group.nodes.length; i++) {
+        const gNode = group.nodes[i];
+        const gRec = textRecords.get(gNode);
+        if (!gRec) continue;
+        if (gNode.nodeValue === gRec.trans) {
+          gNode.nodeValue = gRec.orig;
+        }
+        gRec.group = null;
+        gRec.trans = gRec.orig;
+      }
+    }
+
+    function dissolveBrokenGroupIfNeeded(node) {
+      const rec = node && textRecords.get(node);
+      const group = rec && rec.group;
+      if (!group || group.dissolved) return;
+      const nodes = group.nodes;
+      if (!Array.isArray(nodes) || nodes.length === 0) return;
+      const parent = nodes[0] && nodes[0].parentNode;
+      if (!parent || !parent.childNodes) {
+        dissolveGroup(group);
+        return;
+      }
+      const firstIdx = Array.prototype.indexOf.call(parent.childNodes, nodes[0]);
+      if (firstIdx === -1) {
+        dissolveGroup(group);
+        return;
+      }
+      for (let i = 0; i < nodes.length; i++) {
+        const expected = nodes[i];
+        const actual = parent.childNodes[firstIdx + i];
+        if (actual !== expected || !actual || actual.nodeType !== 3) {
+          dissolveGroup(group);
+          return;
+        }
+        const gRec = textRecords.get(expected);
+        if (gRec && expected.nodeValue !== gRec.trans && expected.nodeValue !== gRec.orig) {
+          dissolveGroup(group);
+          return;
+        }
+      }
     }
 
     function isPrecededBySlash(textNode) {
@@ -816,6 +864,9 @@
 
     function processTextNode(textNode) {
       if (!enabled || tripped || !textNode || textNode.nodeType !== 3) return;
+      if (isContested(textNode)) return;
+      dissolveBrokenGroupIfNeeded(textNode);
+
       const parent = textNode.parentElement;
       if (!parent) return;
 
@@ -827,17 +878,30 @@
 
       const currentVal = textNode.nodeValue;
       const existing = textRecords.get(textNode);
-      if (existing && currentVal === existing.trans) return;
+      if (existing) {
+        if (currentVal === existing.trans) return;
+        if (currentVal !== existing.orig && CJK_RE.test(currentVal)) {
+          // 外部汉化脚本改写了本引擎已翻译的节点：保留首次纯净 orig，记录并发起礼让
+          existing.externalTouched = true;
+          recordNodeExternalChange(textNode);
+          markConflict();
+          return;
+        }
+      }
 
       const res = translator.translateText(currentVal, {
-        isHighRisk: isInHighRiskContext(parent),
         controlOnly: cls === 'control',
         precededBySlash: isPrecededBySlash(textNode),
         bilingualAll: langMode === 'bilingual',
       });
 
       if (res.changed) {
-        textRecords.set(textNode, { orig: currentVal, trans: res.translated });
+        textRecords.set(textNode, {
+          orig: existing ? existing.orig : currentVal,
+          trans: res.translated,
+          group: null,
+          externalTouched: false,
+        });
         trackedTextRefs.add(wrapRef(textNode));
         textNode.nodeValue = res.translated;
       }
@@ -855,6 +919,11 @@
       const cls = classifyElement(parent);
       if (cls === 'hard-immune' || cls === 'prose-immune') return;
 
+      for (let i = 0; i < runNodes.length; i++) {
+        dissolveBrokenGroupIfNeeded(runNodes[i]);
+        if (isContested(runNodes[i])) return;
+      }
+
       let allMatchTrans = true;
       const origVals = [];
       for (let i = 0; i < runNodes.length; i++) {
@@ -864,23 +933,35 @@
         if (!rec || curVal !== rec.trans) {
           allMatchTrans = false;
         }
-        origVals.push(rec && curVal === rec.trans ? rec.orig : curVal);
+        if (rec && curVal !== rec.trans && curVal !== rec.orig && CJK_RE.test(curVal)) {
+          rec.externalTouched = true;
+          recordNodeExternalChange(node);
+          markConflict();
+          if (rec.group) dissolveGroup(rec.group);
+          return;
+        }
+        origVals.push(rec ? rec.orig : curVal);
       }
       if (allMatchTrans) return;
 
       const combined = origVals.join('');
       const res = translator.translateText(combined, {
-        isHighRisk: isInHighRiskContext(parent),
         controlOnly: cls === 'control',
         precededBySlash: isPrecededBySlash(runNodes[0]),
         bilingualAll: langMode === 'bilingual',
       });
 
       if (res.changed) {
+        const group = { nodes: runNodes.slice(), origs: origVals.slice(), dissolved: false };
         for (let i = 0; i < runNodes.length; i++) {
           const node = runNodes[i];
           const targetVal = i === 0 ? res.translated : '';
-          textRecords.set(node, { orig: origVals[i], trans: targetVal });
+          textRecords.set(node, {
+            orig: origVals[i],
+            trans: targetVal,
+            group,
+            externalTouched: false,
+          });
           trackedTextRefs.add(wrapRef(node));
           if (node.nodeValue !== targetVal) {
             node.nodeValue = targetVal;
@@ -889,6 +970,10 @@
         return;
       }
 
+      for (let i = 0; i < runNodes.length; i++) {
+        const rec = textRecords.get(runNodes[i]);
+        if (rec && rec.group) dissolveGroup(rec.group);
+      }
       for (let i = 0; i < runNodes.length; i++) {
         processTextNode(runNodes[i]);
       }
@@ -903,7 +988,6 @@
       const cls = classifyElement(el);
       if (cls === 'hard-immune' || cls === 'prose-immune') return;
 
-      const isHighRisk = isInHighRiskContext(el);
       let map = attrRecords.get(el);
 
       for (const attr of translator.allowedAttributes) {
@@ -915,7 +999,6 @@
         if (rec && curVal === rec.trans) continue;
 
         const res = translator.translateText(curVal, {
-          isHighRisk,
           controlOnly: false,
           bilingualAll: langMode === 'bilingual',
         });
@@ -929,6 +1012,54 @@
           map.set(attr, { orig: curVal, trans: res.translated });
           el.setAttribute(attr, res.translated);
         }
+      }
+    }
+
+    function shouldPenetrateIframe(iframeEl, cls) {
+      if (!iframeEl || cls === 'hard-immune' || cls === 'prose-immune') return false;
+      const hasAttr = (name) =>
+        typeof iframeEl.hasAttribute === 'function'
+          ? iframeEl.hasAttribute(name)
+          : typeof iframeEl.getAttribute === 'function' && iframeEl.getAttribute(name) !== null;
+
+      if (hasAttr('srcdoc') || hasAttr('sandbox')) return false;
+      if (hasAttr('src') && typeof iframeEl.getAttribute === 'function') {
+        const srcVal = String(iframeEl.getAttribute('src') || '').trim();
+        if (!srcVal || /^(?:about:|blob:|data:|javascript:)/i.test(srcVal)) return false;
+      }
+
+      try {
+        const cw = iframeEl.contentWindow;
+        const cdoc = iframeEl.contentDocument;
+        if (!cw || !cdoc || !cdoc.body || !cw.location) return false;
+        const frameProto = String(cw.location.protocol || '').toLowerCase();
+        const frameHref = String(cw.location.href || '').toLowerCase();
+        if (/^(?:about:|blob:|data:|javascript:)$/.test(frameProto) || frameHref.startsWith('about:')) {
+          return false;
+        }
+        const hostProto = String((win.location && win.location.protocol) || '').toLowerCase();
+        const hostName = String((win.location && win.location.hostname) || '').toLowerCase();
+        const hostPort = String((win.location && win.location.port) || '');
+        const frameName = String(cw.location.hostname || '').toLowerCase();
+        const framePort = String(cw.location.port || '');
+        if (frameProto !== hostProto || frameName !== hostName || framePort !== hostPort) {
+          return false;
+        }
+        if (cw[ENGINE_FLAG]) return false;
+        const docEl = cdoc.documentElement;
+        if (docEl) {
+          const langAttr = typeof docEl.getAttribute === 'function' ? String(docEl.getAttribute('lang') || '') : '';
+          const optedOut =
+            (typeof docEl.getAttribute === 'function' &&
+              (docEl.getAttribute('data-nawe-skip') === 'true' ||
+                docEl.getAttribute('data-ag-localization-skip') !== null ||
+                docEl.getAttribute('translate') === 'no')) ||
+            (docEl.classList && typeof docEl.classList.contains === 'function' && docEl.classList.contains('notranslate'));
+          if (optedOut || /^zh\b/i.test(langAttr)) return false;
+        }
+        return true;
+      } catch (_) {
+        return false;
       }
     }
 
@@ -952,7 +1083,7 @@
 
         if (String(root.tagName || '').toUpperCase() === 'IFRAME') {
           try {
-            if (root.contentDocument && root.contentDocument.body) {
+            if (shouldPenetrateIframe(root, cls)) {
               observeRoot(root.contentDocument.body);
               walkSubtree(root.contentDocument.body);
             }
@@ -961,7 +1092,8 @@
               root.addEventListener('load', () => {
                 if (!enabled || tripped) return;
                 try {
-                  if (root.contentDocument && root.contentDocument.body) {
+                  const curCls = classifyElement(root);
+                  if (shouldPenetrateIframe(root, curCls)) {
                     observeRoot(root.contentDocument.body);
                     scheduleNode(root.contentDocument.body);
                   }
@@ -1088,6 +1220,9 @@
       }
       if (!isSubframe) {
         try {
+          win.__naweOnShadowRoot = null;
+        } catch (_) {}
+        try {
           if (globalScope && globalScope.__naweTranslateContextMenuItems === translatePreloadMenuItems) {
             delete globalScope.__naweTranslateContextMenuItems;
           }
@@ -1108,6 +1243,11 @@
         } catch (_) {}
         parentMessageHandler = null;
       }
+      if (isSubframe && doc.documentElement && typeof doc.documentElement.removeAttribute === 'function') {
+        try {
+          doc.documentElement.removeAttribute(SUBFRAME_DOM_FLAG);
+        } catch (_) {}
+      }
     }
 
     function translatePreloadMenuItems(items) {
@@ -1127,8 +1267,9 @@
           continue;
         }
         const rec = textRecords.get(node);
-        if (rec && node.nodeValue === rec.trans) {
+        if (rec && (node.nodeValue === rec.trans || (rec.externalTouched && !isContested(node)))) {
           node.nodeValue = rec.orig;
+          rec.externalTouched = false;
         }
       }
       for (const ref of Array.from(trackedAttrRefs)) {
@@ -1156,6 +1297,9 @@
           el = doc.createElement('div');
           el.id = id;
           el.setAttribute('data-nawe-skip', 'true');
+          el.setAttribute('data-ag-localization-skip', 'true');
+          el.setAttribute('translate', 'no');
+          if (el.classList && typeof el.classList.add === 'function') el.classList.add('notranslate');
           Object.assign(el.style, {
             position: 'fixed',
             right: '14px',
@@ -1204,23 +1348,23 @@
       }
       if (typeof widgetSyncUi === 'function') widgetSyncUi();
 
-      if (!isSubframe && typeof doc.querySelectorAll === 'function') {
-        try {
-          const frames = doc.querySelectorAll('iframe');
-          for (let i = 0; i < frames.length; i++) {
-            const f = frames[i];
-            try {
-              if (f && f.contentWindow && typeof f.contentWindow.postMessage === 'function') {
-                f.contentWindow.postMessage({ __naweSyncMode: nextMode }, '*');
-              }
-            } catch (_) {}
-          }
-        } catch (_) {}
+      if (!isSubframe) {
+        for (const frameWin of Array.from(registeredSubframes)) {
+          try {
+            if (!frameWin || frameWin.closed) {
+              registeredSubframes.delete(frameWin);
+              continue;
+            }
+            if (typeof frameWin.postMessage === 'function') {
+              frameWin.postMessage({ __naweSyncMode: nextMode }, '*');
+            }
+          } catch (_) {}
+        }
       }
 
       if (!silent) {
         const modeLabels = {
-          zh: '已切换：标准中文（高风险授权保留双语）',
+          zh: '已切换：标准中文',
           bilingual: '已切换：全界面中英对照模式',
           en: '已切换：官方英文原版',
         };
@@ -1248,6 +1392,9 @@
         const host = doc.createElement('div');
         host.id = HOST_ID;
         host.setAttribute('data-nawe-skip', 'true');
+        host.setAttribute('data-ag-localization-skip', 'true');
+        host.setAttribute('translate', 'no');
+        if (host.classList && typeof host.classList.add === 'function') host.classList.add('notranslate');
         Object.assign(host.style, {
           position: 'fixed',
           right: '14px',
@@ -1291,6 +1438,14 @@
           .nawe-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; flex-shrink: 0; }
           .nawe-dot.en { background: #94a3b8; }
           .nawe-dot.bilingual { background: #38bdf8; }
+          .nawe-dot.conflict { background: #f59e0b; }
+          .nawe-conflict {
+            display: none; font-size: 11px; line-height: 1.45;
+            padding: 6px 8px; border-radius: 7px;
+            background: rgba(245, 158, 11, 0.14); color: #fcd34d;
+            border: 1px solid rgba(245, 158, 11, 0.35);
+          }
+          .nawe-conflict.show { display: block; }
           .nawe-panel {
             position: absolute; right: 0; bottom: 38px; width: 236px;
             background: rgba(24, 24, 27, 0.96); color: #f4f4f5;
@@ -1348,7 +1503,7 @@
         seg.className = 'nawe-seg';
         const modeButtons = {};
         const modeDefs = [
-          { id: 'zh', label: '标准中文', desc: '日常界面简体中文，高风险授权与 /指令 保留英文。' },
+          { id: 'zh', label: '标准中文', desc: '日常界面纯简体中文，代码块与 /指令 原样保护。' },
           { id: 'bilingual', label: '中英对照', desc: '全界面保留中英双语对照，方便核对原始术语。' },
           { id: 'en', label: '英文原版', desc: '免重启即时恢复官方原始英文界面。' },
         ];
@@ -1365,6 +1520,10 @@
           seg.appendChild(btn);
         }
 
+        const conflictTip = doc.createElement('div');
+        conflictTip.className = 'nawe-conflict';
+        conflictTip.textContent = '检测到其他插件也在翻译界面，已自动礼让防冲突；如遇显示重复可关闭另一插件自带汉化。';
+
         const modeDesc = doc.createElement('div');
         modeDesc.className = 'nawe-desc';
 
@@ -1373,6 +1532,7 @@
         foot.textContent = '可按住按钮拖动位置 · 更改立即生效';
 
         panel.appendChild(head);
+        panel.appendChild(conflictTip);
         panel.appendChild(seg);
         panel.appendChild(modeDesc);
         panel.appendChild(foot);
@@ -1417,8 +1577,10 @@
           modeDesc.textContent = modeDescMap[langMode] || '';
 
           dot.className = 'nawe-dot';
-          if (langMode === 'en') dot.classList.add('en');
+          if (conflictDetected) dot.classList.add('conflict');
+          else if (langMode === 'en') dot.classList.add('en');
           else if (langMode === 'bilingual') dot.classList.add('bilingual');
+          conflictTip.classList.toggle('show', conflictDetected);
 
           for (const [id, b] of Object.entries(modeButtons)) {
             b.classList.toggle('active', langMode === id);
@@ -1498,11 +1660,7 @@
       try {
         win.__naweOnShadowRoot = (hostEl, sr) => {
           if (!enabled || tripped || !sr) return;
-          if (
-            hostEl &&
-            (hostEl.id === 'nawe-floating-root' ||
-              (typeof hostEl.getAttribute === 'function' && hostEl.getAttribute('data-nawe-skip') === 'true'))
-          ) {
+          if (hostEl && classifyElement(hostEl) === 'hard-immune') {
             return;
           }
           observeRoot(sr);
@@ -1514,7 +1672,9 @@
           proto.attachShadow = function nawePatchedAttachShadow(init) {
             const sr = origAttachShadow.call(this, init);
             try {
-              if (typeof win.__naweOnShadowRoot === 'function') {
+              const isClosed = Boolean((init && init.mode === 'closed') || (sr && sr.mode === 'closed'));
+              const allowClosed = Boolean(isClosed && allowedClosedShadowSel && safeClosest(this, allowedClosedShadowSel));
+              if ((!isClosed || allowClosed) && typeof win.__naweOnShadowRoot === 'function') {
                 win.__naweOnShadowRoot(this, sr);
               }
             } catch (_) {}
@@ -1537,6 +1697,7 @@
             parentMessageHandler = (e) => {
               try {
                 if (e && e.data && e.data.__naweQueryMode === true && e.source && typeof e.source.postMessage === 'function') {
+                  registeredSubframes.add(e.source);
                   e.source.postMessage({ __naweSyncMode: langMode }, '*');
                 }
               } catch (_) {}
@@ -1583,6 +1744,7 @@
       getMode: () => langMode,
       setMode,
       isTripped: () => tripped,
+      hasConflict: () => conflictDetected,
       toggle: toggleEnabled,
       restoreAllOriginal,
       rescan: () => {
@@ -1595,6 +1757,11 @@
     try {
       Object.defineProperty(win, ENGINE_FLAG, { value: controller, enumerable: false, configurable: true });
     } catch (_) {}
+    if (isSubframe && doc.documentElement && typeof doc.documentElement.setAttribute === 'function') {
+      try {
+        doc.documentElement.setAttribute(SUBFRAME_DOM_FLAG, '1');
+      } catch (_) {}
+    }
 
     return { installed: true, controller };
   }
