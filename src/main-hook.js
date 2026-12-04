@@ -202,7 +202,7 @@ function createNativeTranslator(dict) {
     return raw;
   }
 
-  function translateDialogText(raw) {
+  function translateDialogLine(raw) {
     if (typeof raw !== 'string' || !raw.trim()) return raw;
     if (/[\u4e00-\u9fa5]/.test(raw)) return raw;
 
@@ -224,6 +224,37 @@ function createNativeTranslator(dict) {
       }
     }
     return raw;
+  }
+
+  function translateDialogText(raw) {
+    const single = translateDialogLine(raw);
+    if (single !== raw || typeof raw !== 'string' || !raw.includes('\n')) {
+      return single;
+    }
+    const lines = raw.split('\n');
+    let changed = false;
+    const mapped = lines.map((line) => {
+      if (!line.trim()) return line;
+      const trLine = translateDialogLine(line);
+      if (trLine !== line) changed = true;
+      return trLine;
+    });
+    return changed ? mapped.join('\n') : raw;
+  }
+
+  function translateNotificationOptions(options) {
+    if (!options || typeof options !== 'object') return options;
+    const next = { ...options };
+    if (typeof next.title === 'string') {
+      next.title = translateDialogText(next.title);
+    }
+    if (typeof next.subtitle === 'string') {
+      next.subtitle = translateDialogText(next.subtitle);
+    }
+    if (typeof next.body === 'string') {
+      next.body = translateDialogText(next.body);
+    }
+    return next;
   }
 
   function translateDialogOptions(options) {
@@ -275,6 +306,7 @@ function createNativeTranslator(dict) {
     translateDialogText,
     translateDialogOptions,
     translateFileDialogOptions,
+    translateNotificationOptions,
   };
 }
 
@@ -729,6 +761,40 @@ function registerSessionFramePreload(targetSession, framePreloadPath, preloadSta
   return did;
 }
 
+function createNotificationProxy(RealNotification, translator) {
+  if (typeof RealNotification !== 'function') return RealNotification;
+  const notifTarget = function naweNotificationProxyTarget() {};
+  return new Proxy(notifTarget, {
+    get(_t, prop) {
+      const val = Reflect.get(RealNotification, prop);
+      return typeof val === 'function' ? val.bind(RealNotification) : val;
+    },
+    construct(_t, args) {
+      let nextArgs = args;
+      try {
+        if (args && args.length > 0 && args[0] && typeof args[0] === 'object') {
+          nextArgs = [translator.translateNotificationOptions(args[0]), ...args.slice(1)];
+        }
+      } catch (_) {
+        nextArgs = args;
+      }
+      return Reflect.construct(RealNotification, nextArgs, RealNotification);
+    },
+    has(_t, prop) {
+      return prop in RealNotification;
+    },
+    ownKeys() {
+      return Reflect.ownKeys(RealNotification);
+    },
+    getOwnPropertyDescriptor(target, prop) {
+      if (prop === 'prototype') return Reflect.getOwnPropertyDescriptor(target, prop);
+      const val = Reflect.get(RealNotification, prop);
+      if (val === undefined && !(prop in RealNotification)) return undefined;
+      return { value: val, writable: true, enumerable: true, configurable: true };
+    },
+  });
+}
+
 function isSshRemoteSession(targetSession) {
   try {
     if (!targetSession || typeof targetSession.getStoragePath !== 'function') return false;
@@ -737,6 +803,19 @@ function isSshRemoteSession(targetSession) {
     const normalized = storagePath.replace(/\\/g, '/').replace(/\/+$/, '');
     const baseName = normalized.split('/').pop() || '';
     return /(?:^|\/)Partitions\/ssh-/i.test(normalized) || /^ssh-/i.test(baseName);
+  } catch (_) {
+    return false;
+  }
+}
+
+function isMcpAppViewSession(targetSession) {
+  try {
+    if (!targetSession || typeof targetSession.getStoragePath !== 'function') return false;
+    const storagePath = targetSession.getStoragePath();
+    if (typeof storagePath !== 'string' || !storagePath) return false;
+    const normalized = storagePath.replace(/\\/g, '/').replace(/\/+$/, '');
+    const baseName = normalized.split('/').pop() || '';
+    return /(?:^|\/)Partitions\/agy-mcp-app-/i.test(normalized) || /^agy-mcp-app-/i.test(baseName);
   } catch (_) {
     return false;
   }
@@ -761,6 +840,10 @@ function registerDefaultSessionFramePreload(
       electron.app.on('session-created', (sess) => {
         if (sess && typeof sess.getStoragePath === 'function' && !sess.getStoragePath()) {
           // 跳过临时无状态/隔离 webview partition（仅对持久或默认 session 注册）
+          return;
+        }
+        if (isMcpAppViewSession(sess)) {
+          // MCP App 视图独立分区（persist:agy-mcp-app-*）运行外部 MCP UI 沙盒，零注册退出
           return;
         }
         if (isSshRemoteSession(sess)) {
@@ -1341,6 +1424,26 @@ function installMainHook(electron, dict, options = {}) {
           });
         }
       }
+
+      if (typeof dialog.showErrorBox === 'function') {
+        const origErrorBox = dialog.showErrorBox.bind(dialog);
+        safeOverride(dialog, 'showErrorBox', function naweShowErrorBox(title, content) {
+          try {
+            const nextTitle = typeof title === 'string' ? translator.translateDialogText(title) : title;
+            const nextContent = typeof content === 'string' ? translator.translateDialogText(content) : content;
+            return origErrorBox(nextTitle, nextContent);
+          } catch (_) {
+            return origErrorBox(title, content);
+          }
+        });
+      }
+    }
+  } catch (_) {}
+
+  // 3.5 代理系统原生 Notification（覆盖桌面自动化确认/授权提醒等通知）
+  try {
+    if (typeof electron.Notification === 'function') {
+      safeOverride(electron, 'Notification', createNotificationProxy(electron.Notification, translator));
     }
   } catch (_) {}
 
@@ -1609,6 +1712,18 @@ function createElectronProxy(realElectron, dict, options = {}) {
         };
       }
     }
+    if (typeof realDialog.showErrorBox === 'function') {
+      const origErrorBox = realDialog.showErrorBox.bind(realDialog);
+      wrappedDialogMethods.showErrorBox = function naweProxyShowErrorBox(title, content) {
+        try {
+          const nextTitle = typeof title === 'string' ? translator.translateDialogText(title) : title;
+          const nextContent = typeof content === 'string' ? translator.translateDialogText(content) : content;
+          return origErrorBox(nextTitle, nextContent);
+        } catch (_) {
+          return origErrorBox(title, content);
+        }
+      };
+    }
 
     dialogProxy = new Proxy({}, {
       get(_t, prop) {
@@ -1695,6 +1810,8 @@ function createElectronProxy(realElectron, dict, options = {}) {
     });
   }
 
+  const notificationProxy = createNotificationProxy(realElectron.Notification, translator);
+
   const protoHandleCache = new WeakMap();
   const getWrappedProtoHandle = (realProto) => {
     if (!realProto || typeof realProto.handle !== 'function') return undefined;
@@ -1767,6 +1884,7 @@ function createElectronProxy(realElectron, dict, options = {}) {
     if (prop === 'ipcMain') return ipcMainProxy;
     if (prop === 'dialog') return dialogProxy;
     if (prop === 'Tray') return trayProxy;
+    if (prop === 'Notification') return notificationProxy;
     if (prop === 'protocol') {
       try {
         if (realElectron.protocol) return protocolProxy;
@@ -1778,7 +1896,7 @@ function createElectronProxy(realElectron, dict, options = {}) {
     return Reflect.get(realElectron, prop);
   };
 
-  const INTERCEPTED_ELECTRON_PROPS = new Set(['Menu', 'ipcMain', 'dialog', 'Tray', 'protocol']);
+  const INTERCEPTED_ELECTRON_PROPS = new Set(['Menu', 'ipcMain', 'dialog', 'Tray', 'Notification', 'protocol']);
 
   const electronProxy = new Proxy({}, {
     get(_t, prop) {

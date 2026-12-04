@@ -14,6 +14,20 @@
 
 ---
 
+## v2.2.0 (2026-12-04)
+
+- **适配版本**：Google Antigravity `2.38.0`
+- **涉及文件**：`src/main-hook.js`、`dict/{native-menu,ui-static,ui-patterns}.json`、`tests/{main-hook,dom-engine}.test.js`、`package.json`、`README.md`、`CHANGELOG.md`
+- **核心改动**：
+  1. **新增原生 `Notification` 与 `dialog.showErrorBox` 代理及多行弹窗按行翻译**：在 `src/main-hook.js` 的 `installMainHook` 与 `createElectronProxy` 中同步接入 `Notification`（`createNotificationProxy`，保留 `isSupported()` 与 `instanceof` 原型链）和 `dialog.showErrorBox` 代理，覆盖 `2.38.0` 桌面自动化（Computer Use）系统通知与启动/WSL/文件夹错误弹窗；扩展 `translateDialogText` 支持整段未命中时按行拆分翻译，完整汉化 `Connection info` 等多行证书详情弹窗。
+  2. **MCP App 视图分区零注册隔离**：在 `src/main-hook.js` 中新增 `isMcpAppViewSession`，在 `session-created` 阶段显式跳过 `Partitions/agy-mcp-app-*`（`persist:agy-mcp-app-*`）沙盒分区，零侵入外部 MCP App 视图。
+  3. **原生层 `2.38.0` 全覆盖**：在 `dict/native-menu.json` 中补全 Computer Use 托盘菜单（`Stop all agents`、`Review in Hub`、`Deny && Stop` 及智能体状态行动态模板）、桌面自动化系统通知、`dist/webauthn.js` Passkey 账号选择弹窗、`dist/webviewPopupSecurity.js` 连接安全与证书详情弹窗、更新后的 WSL 发行版提示以及 `showErrorBox` 错误标题。
+  4. **渲染层 `2.38.0` 新增 UI 与漏译全覆盖**：在 `dict/ui-static.json` 与 `dict/ui-patterns.json` 中补全 Chrome Cookie 导入与站点信息弹窗、Computer Use 应用权限/敏感操作确认卡/Agents 监控面板、Gemini API Key（BYOK）设置与状态提示、GitHub CLI/`GH_TOKEN`/代码库访问提示（保留反引号内代码标识符原样），以及 WSL/SSH/Passkeys 静态页文案。
+  5. **自动化回归与本机 `2.38.0` 实装暂存**：新增 `Notification`、`showErrorBox`、Computer Use 托盘、Passkey/Connection info 弹窗、`agy-mcp-app-*` 分区跳过与 `2.38.0` 渲染层用例；递增版本号至 `2.2.0` 并同步 `README.md`。
+- **验证结果**：`node cli.js check` 通过、`npm test` 全部通过（65/65）、本机 `2.38.0` 已通过 `node cli.js install --yes --apply` 生成并校验 `app.asar.staged` 与 `.orig.bak` 原版备份（因客户端正在运行处于安全待重启替换状态），`node cli.js verify` 通过。
+
+---
+
 ## v2.1.0 (2026-12-02)
 
 - **适配版本**：Google Antigravity `2.37.0`

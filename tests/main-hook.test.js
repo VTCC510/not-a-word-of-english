@@ -1394,6 +1394,191 @@ test('startPendingSwapWatcher prefers windowless wscript.exe with swapVbsPath on
   }
 });
 
+test('Antigravity 2.38.0 Notification proxy, showErrorBox, Computer Use tray, Passkey/Connection dialogs, and MCP App session isolation work cleanly', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+
+  // 1) 通过 createElectronProxy 测试冻结 Electron 模块下的 Notification、showErrorBox 与 Tray 菜单
+  const notifConstructed = [];
+  const errorBoxCalls = [];
+  class MockNotification {
+    constructor(opts) {
+      this.opts = opts;
+      notifConstructed.push(opts);
+    }
+    static isSupported() {
+      return true;
+    }
+    show() {}
+  }
+
+  const baseEnv = createMockElectron();
+  const realElectron = {
+    Menu: baseEnv.electron.Menu,
+    Tray: baseEnv.electron.Tray,
+    ipcMain: { handle() {} },
+    dialog: {
+      ...baseEnv.electron.dialog,
+      showErrorBox(title, content) {
+        errorBoxCalls.push({ title, content });
+      },
+    },
+    Notification: MockNotification,
+  };
+  Object.freeze(realElectron);
+
+  const proxyElectron = createElectronProxy(realElectron, nativeDict, { noCache: true });
+
+  // Notification 静态方法与 instanceof 保留，且 title/body 被汉化
+  assert.equal(proxyElectron.Notification.isSupported(), true);
+  const notif = new proxyElectron.Notification({
+    title: 'An agent needs your confirmation',
+    body: 'Worker 1 — Chrome',
+  });
+  assert.equal(notif instanceof MockNotification, true);
+  assert.equal(notifConstructed[0].title, '有智能体需要你的确认');
+  assert.equal(notifConstructed[0].body, 'Worker 1 — Chrome');
+
+  const permNotif = new proxyElectron.Notification({
+    title: 'An agent needs your permission',
+    body: 'Agent',
+  });
+  assert.equal(permNotif instanceof MockNotification, true);
+  assert.equal(notifConstructed[1].title, '有智能体需要你的授权');
+
+  // showErrorBox 翻译
+  proxyElectron.dialog.showErrorBox('Binary not found', 'Missing language_server.exe');
+  proxyElectron.dialog.showErrorBox('Cannot open folder', 'Path invalid');
+  assert.equal(errorBoxCalls[0].title, '未找到可执行文件');
+  assert.equal(errorBoxCalls[0].content, 'Missing language_server.exe');
+  assert.equal(errorBoxCalls[1].title, '无法打开文件夹');
+
+  // Computer Use 托盘菜单（静态 + 动态行 + && 助记符）
+  const tray = new proxyElectron.Tray('icon.png');
+  const trayMenu = proxyElectron.Menu.buildFromTemplate([
+    { id: 'computer-stop-all', label: 'Stop all agents' },
+    { type: 'separator' },
+    { label: 'Worker 1 — Chrome · Needs confirmation', enabled: false },
+    { label: 'Review in Hub' },
+    { label: 'Deny && Stop' },
+    { label: 'Agent · Working', enabled: false },
+  ]);
+  tray.setContextMenu(trayMenu);
+  const renderedTray = baseEnv.trayMenus[baseEnv.trayMenus.length - 1];
+  assert.equal(renderedTray.items[0].label, '停止所有智能体');
+  assert.equal(renderedTray.items[2].label, 'Worker 1 — Chrome · 需要确认');
+  assert.equal(renderedTray.items[3].label, '在主窗口中查看');
+  assert.equal(renderedTray.items[4].label, '拒绝并停止');
+  assert.equal(renderedTray.items[5].label, 'Agent · 运行中');
+
+  // Passkey、WSL 新版提示与多行 Connection info 弹窗
+  await proxyElectron.dialog.showMessageBox(
+    {},
+    {
+      title: 'Choose a Passkey',
+      message: 'Sign in to github.com',
+      detail: 'Select a passkey account to continue:',
+      buttons: ['alice@example.com', 'Cancel'],
+    }
+  );
+  assert.equal(baseEnv.dialogCalls[0].opts.title, '选择通行密钥');
+  assert.equal(baseEnv.dialogCalls[0].opts.message, '登录到 github.com');
+  assert.equal(baseEnv.dialogCalls[0].opts.detail, '选择一个通行密钥账号以继续：');
+  assert.deepEqual(baseEnv.dialogCalls[0].opts.buttons, ['alice@example.com', '取消']);
+
+  await proxyElectron.dialog.showMessageBox({
+    title: 'WSL distro not found',
+    message: 'The WSL distro "Ubuntu-24.04" is no longer installed.',
+    detail: 'Antigravity opened on Windows instead.',
+  });
+  assert.equal(baseEnv.dialogCalls[1].opts.title, '未找到指定的 WSL 发行版');
+  assert.equal(baseEnv.dialogCalls[1].opts.message, 'WSL 发行版 "Ubuntu-24.04" 已不再安装。');
+  assert.equal(baseEnv.dialogCalls[1].opts.detail, 'Antigravity 已改为在 Windows 本地模式打开。');
+
+  await proxyElectron.dialog.showMessageBox(
+    {},
+    {
+      title: 'Connection info',
+      message: 'https://example.com',
+      detail: [
+        'Connection is secure',
+        'Your information (for example, passwords or credit card numbers) is private when it is sent to this site.',
+        '',
+        'Certificate is valid',
+        'Issued to: example.com',
+        'Issued by: Example CA',
+        'Valid from: 2026-01-01',
+        'Valid until: 2027-01-01',
+        'Protocol: TLS 1.3',
+      ].join('\n'),
+      buttons: ['OK'],
+    }
+  );
+  const connDetailLines = baseEnv.dialogCalls[2].opts.detail.split('\n');
+  assert.equal(connDetailLines[0], '连接安全');
+  assert.match(connDetailLines[1], /发送到此网站时会受到隐私保护/);
+  assert.equal(connDetailLines[3], '证书有效');
+  assert.equal(connDetailLines[4], '颁发给：example.com');
+  assert.equal(connDetailLines[5], '颁发者：Example CA');
+  assert.equal(connDetailLines[6], '生效日期：2026-01-01');
+  assert.equal(connDetailLines[7], '失效日期：2027-01-01');
+  assert.equal(connDetailLines[8], '协议：TLS 1.3');
+  assert.deepEqual(baseEnv.dialogCalls[2].opts.buttons, ['确定']);
+
+  // 2) session-created 必须跳过 MCP App 独立持久分区 (Partitions/agy-mcp-app-*)
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nawe-mcp-session-'));
+  const framePreloadFile = path.join(tmpDir, 'nawe-frame-preload.js');
+  fs.writeFileSync(framePreloadFile, '// frame preload', 'utf8');
+  const appListeners = new Map();
+  const nonFrozenEnv = createMockElectron();
+  const hookElectron = {
+    Menu: nonFrozenEnv.electron.Menu,
+    dialog: nonFrozenEnv.electron.dialog,
+    Tray: nonFrozenEnv.electron.Tray,
+    Notification: MockNotification,
+    ipcMain: { handle() {} },
+    session: {
+      defaultSession: {
+        registerPreloadScript() {},
+        protocol: { handle() {} },
+      },
+    },
+    app: {
+      isReady: () => true,
+      whenReady: () => Promise.resolve(),
+      on(ev, fn) {
+        if (!appListeners.has(ev)) appListeners.set(ev, []);
+        appListeners.get(ev).push(fn);
+      },
+    },
+  };
+  installMainHook(hookElectron, nativeDict, { framePreloadPath: framePreloadFile });
+  const onSessionCreated = (appListeners.get('session-created') || [])[0];
+  assert.ok(onSessionCreated);
+
+  try {
+    const mcpPreloadCalls = [];
+    let mcpProtoWrapped = false;
+    const mcpSession = {
+      getStoragePath: () => 'C:\\Users\\demo\\AppData\\Roaming\\Antigravity\\Partitions\\agy-mcp-app-0123456789abcdef',
+      registerPreloadScript(opts) {
+        mcpPreloadCalls.push(opts);
+      },
+      protocol: {
+        handle() {
+          mcpProtoWrapped = true;
+        },
+      },
+    };
+    onSessionCreated(mcpSession);
+    assert.equal(mcpPreloadCalls.length, 0);
+    assert.equal(mcpProtoWrapped, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 
 
 

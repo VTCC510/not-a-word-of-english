@@ -260,7 +260,11 @@
     "Kill Terminal": "关闭终端",
     "Rename Terminal": "重命名终端",
     "Split Terminal": "拆分终端",
-    "New Terminal": "新建终端"
+    "New Terminal": "新建终端",
+    "Stop all agents": "停止所有智能体",
+    "Review in Hub": "在主窗口中查看",
+    "Deny && Stop": "拒绝并停止",
+    "Deny & Stop": "拒绝并停止"
   },
   "menuPatterns": [
     {
@@ -332,6 +336,26 @@
       "pattern": "^(Side Panel|Browser|Default Browser|Chrome|Edge)\\s+\\(Default\\)$",
       "flags": "",
       "replacement": "$1（默认）"
+    },
+    {
+      "pattern": "^(.+?)\\s*·\\s*Needs confirmation$",
+      "flags": "",
+      "replacement": "$1 · 需要确认"
+    },
+    {
+      "pattern": "^(.+?)\\s*·\\s*Needs permission$",
+      "flags": "",
+      "replacement": "$1 · 需要权限"
+    },
+    {
+      "pattern": "^(.+?)\\s*·\\s*You're in control$",
+      "flags": "",
+      "replacement": "$1 · 由你接管中"
+    },
+    {
+      "pattern": "^(.+?)\\s*·\\s*Working$",
+      "flags": "",
+      "replacement": "$1 · 运行中"
     }
   ],
   "dialogs": {
@@ -388,7 +412,25 @@
       "Connect a device": "连接设备",
       "Folder is on the Windows filesystem": "文件夹位于 Windows 文件系统中",
       "Agents running on this host will stop and its window will close. The server starts again the next time you connect.": "此主机上正在运行的智能体将停止且对应窗口会关闭。下次连接时服务器将重新启动。",
-      "Reconnect first, then stop its server.": "请先重新连接，再停止其服务器。"
+      "Reconnect first, then stop its server.": "请先重新连接，再停止其服务器。",
+      "An agent needs your confirmation": "有智能体需要你的确认",
+      "An agent needs your permission": "有智能体需要你的授权",
+      "Choose a Passkey": "选择通行密钥",
+      "Select a passkey account to continue:": "选择一个通行密钥账号以继续：",
+      "Connection is secure": "连接安全",
+      "Your information (for example, passwords or credit card numbers) is private when it is sent to this site.": "你的信息（例如密码或信用卡号）发送到此网站时会受到隐私保护。",
+      "Your connection to this site is not secure": "你与此网站的连接不安全",
+      "You should not enter any sensitive information on this site (for example, passwords or credit cards), because it could be stolen by attackers.": "请勿在此网站输入任何敏感信息（例如密码或信用卡号），因为这些信息可能会被攻击者窃取。",
+      "Connection security information is not available for this page": "无法获取此页面的连接安全信息",
+      "Certificate is valid": "证书有效",
+      "Certificate details": "证书详情",
+      "This page": "此页面",
+      "Not secure": "不安全",
+      "⚠ Not secure": "⚠ 不安全",
+      "Binary not found": "未找到可执行文件",
+      "WSL setup failed": "WSL 环境配置失败",
+      "Startup failed": "启动失败",
+      "Cannot open folder": "无法打开文件夹"
     },
     "patterns": [
       {
@@ -470,6 +512,46 @@
         "pattern": "^(.+?)\\s+wants to connect to a\\s+(.+)$",
         "flags": "",
         "replacement": "$1 请求连接设备（$2）"
+      },
+      {
+        "pattern": "^The WSL distro \"([^\"]+)\" is no longer installed\\.$",
+        "flags": "",
+        "replacement": "WSL 发行版 \"$1\" 已不再安装。"
+      },
+      {
+        "pattern": "^Sign in to\\s+(.+)$",
+        "flags": "",
+        "replacement": "登录到 $1"
+      },
+      {
+        "pattern": "^Error:\\s*(.+)$",
+        "flags": "",
+        "replacement": "错误：$1"
+      },
+      {
+        "pattern": "^Issued to:\\s*(.+)$",
+        "flags": "",
+        "replacement": "颁发给：$1"
+      },
+      {
+        "pattern": "^Issued by:\\s*(.+)$",
+        "flags": "",
+        "replacement": "颁发者：$1"
+      },
+      {
+        "pattern": "^Valid from:\\s*(.+)$",
+        "flags": "",
+        "replacement": "生效日期：$1"
+      },
+      {
+        "pattern": "^Valid until:\\s*(.+)$",
+        "flags": "",
+        "replacement": "失效日期：$1"
+      },
+      {
+        "pattern": "^Protocol:\\s*(.+)$",
+        "flags": "",
+        "replacement": "协议：$1"
       }
     ]
   }

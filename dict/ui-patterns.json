@@ -3657,6 +3657,157 @@
       "keywords": [
         "upgrade"
       ]
+    },
+    {
+      "pattern": "^Import\\s+cookies\\s+from\\s+Chrome\\s+\\((.+)\\)$",
+      "flags": "",
+      "replacement": "从 Chrome 导入 Cookie（$1）",
+      "keywords": [
+        "import",
+        "cookies",
+        "chrome"
+      ]
+    },
+    {
+      "pattern": "^Imported\\s+(\\d+)\\s+cookies?\\s+from\\s+(.+?)\\.?$",
+      "flags": "",
+      "replacement": "已从 $2 导入 $1 条 Cookie",
+      "keywords": [
+        "imported",
+        "cookie",
+        "cookies"
+      ]
+    },
+    {
+      "pattern": "^No\\s+cookies\\s+found\\s+for\\s+(.+?)\\s+in\\s+Chrome\\.$",
+      "flags": "",
+      "replacement": "在 Chrome 中未找到 $1 的 Cookie。",
+      "keywords": [
+        "cookies",
+        "chrome"
+      ]
+    },
+    {
+      "pattern": "^Could\\s+not\\s+import\\s+cookies\\s+for\\s+(.+?)\\.$",
+      "flags": "",
+      "replacement": "无法为 $1 导入 Cookie。",
+      "keywords": [
+        "import",
+        "cookies"
+      ]
+    },
+    {
+      "pattern": "^Clearing\\s+cookies\\s+and\\s+site\\s+data\\s+for\\s+(.+)$",
+      "flags": "",
+      "replacement": "正在清除 $1 的 Cookie 和网站数据",
+      "keywords": [
+        "clearing",
+        "cookies",
+        "site",
+        "data"
+      ]
+    },
+    {
+      "pattern": "^Site\\s+data\\s+cleared\\s+for\\s+(.+)$",
+      "flags": "",
+      "replacement": "已清除 $1 的网站数据",
+      "keywords": [
+        "site",
+        "data",
+        "cleared"
+      ]
+    },
+    {
+      "pattern": "^Could\\s+not\\s+clear\\s+site\\s+data\\s+for\\s+(.+)$",
+      "flags": "",
+      "replacement": "无法清除 $1 的网站数据",
+      "keywords": [
+        "clear",
+        "site",
+        "data"
+      ]
+    },
+    {
+      "pattern": "^Last\\s+used\\s+(.+)$",
+      "flags": "",
+      "replacement": "上次使用：$1",
+      "keywords": [
+        "last",
+        "used"
+      ]
+    },
+    {
+      "pattern": "^Permission\\s+for\\s+(.+)$",
+      "flags": "",
+      "replacement": "$1 的权限",
+      "keywords": [
+        "permission"
+      ]
+    },
+    {
+      "pattern": "^Manage\\s+(.+?)\\s+app\\s+settings\\.$",
+      "flags": "",
+      "replacement": "管理 $1 应用设置。",
+      "keywords": [
+        "manage",
+        "app",
+        "settings"
+      ]
+    },
+    {
+      "pattern": "^Verified\\s+by\\s+(.+)$",
+      "flags": "",
+      "replacement": "由 $1 验证",
+      "keywords": [
+        "verified"
+      ]
+    },
+    {
+      "pattern": "^Screenshot\\s+of\\s+(.+?)\\s+in\\s+(.+)$",
+      "flags": "",
+      "replacement": "$2 中 $1 的截图",
+      "keywords": [
+        "screenshot"
+      ]
+    },
+    {
+      "pattern": "^Click\\s+again\\s+in\\s+(.+?)\\.$",
+      "flags": "",
+      "replacement": "请在 $1 中再次点击。",
+      "keywords": [
+        "click",
+        "again"
+      ]
+    },
+    {
+      "pattern": "^Failed\\s+to\\s+send\\s+interaction:\\s*(.+)$",
+      "flags": "",
+      "replacement": "发送交互失败：$1",
+      "keywords": [
+        "failed",
+        "send",
+        "interaction"
+      ]
+    },
+    {
+      "pattern": "^Changes\\s+take\\s+effect\\s+after\\s+restarting\\s+(.+?)\\.$",
+      "flags": "",
+      "replacement": "重启 $1 后更改生效。",
+      "keywords": [
+        "changes",
+        "restarting"
+      ]
+    },
+    {
+      "pattern": "^Saved\\s+Gemini\\s+API\\s+key\\s+ending\\s+in\\s+(.+)$",
+      "flags": "",
+      "replacement": "已保存尾号为 $1 的 Gemini API 密钥",
+      "keywords": [
+        "saved",
+        "gemini",
+        "api",
+        "key"
+      ]
     }
   ]
 }

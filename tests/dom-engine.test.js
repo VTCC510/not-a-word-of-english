@@ -2179,6 +2179,96 @@ test('Antigravity 2.37.0 quota banner, plugin loading, and AI Ultra upgrade prom
   );
 });
 
+test('Antigravity 2.38.0 Chrome cookie import, Computer Use permissions/confirmation, Gemini API key, and GitHub prompts translate cleanly without breaking identifiers', () => {
+  const t = createDomTranslator(bundle);
+
+  // 1) Chrome Cookie 导入与站点信息弹窗
+  assert.equal(t.translateText('View site information').translated, '查看网站信息');
+  assert.equal(t.translateText('Cookies and site data').translated, 'Cookie 和网站数据');
+  assert.equal(t.translateText('Clear cookies and site data').translated, '清除 Cookie 和网站数据');
+  assert.equal(
+    t.translateText('Clearing cookies and site data for github.com').translated,
+    '正在清除 github.com 的 Cookie 和网站数据'
+  );
+  assert.equal(
+    t.translateText('Site data cleared for github.com').translated,
+    '已清除 github.com 的网站数据'
+  );
+  assert.equal(t.translateText('Checking Chrome profiles...').translated, '正在检查 Chrome 配置文件...');
+  assert.equal(t.translateText('Select Chrome profile').translated, '选择 Chrome 配置文件');
+  assert.equal(t.translateText('Import cookies from Chrome').translated, '从 Chrome 导入 Cookie');
+  assert.equal(
+    t.translateText('Import cookies from Chrome (Work)').translated,
+    '从 Chrome 导入 Cookie（Work）'
+  );
+  assert.equal(t.translateText('Imported 5 cookies from Personal').translated, '已从 Personal 导入 5 条 Cookie');
+  assert.equal(t.translateText('Imported 1 cookie from Default').translated, '已从 Default 导入 1 条 Cookie');
+  assert.equal(
+    t.translateText('No cookies found for example.com in Chrome.').translated,
+    '在 Chrome 中未找到 example.com 的 Cookie。'
+  );
+  assert.match(
+    t.translateText(
+      'Chrome blocked cookie access while running. Open chrome://inspect/#remote-debugging in Chrome, turn on remote debugging, then try again.'
+    ).translated,
+    /chrome:\/\/inspect\/#remote-debugging/
+  );
+  assert.equal(
+    t.translateText('Copy Chrome remote debugging link').translated,
+    '复制 Chrome 远程调试链接'
+  );
+
+  // 2) Computer Use 应用权限、敏感操作确认卡与 Agents 面板
+  assert.equal(t.translateText('Computer use: app permissions').translated, '计算机使用：应用权限');
+  assert.equal(t.translateText('Revoke all Always').translated, '撤销全部“始终允许”');
+  assert.equal(t.translateText('Last used 2026-12-04').translated, '上次使用：2026-12-04');
+  assert.equal(t.translateText('Permission for Chrome').translated, 'Chrome 的权限');
+  assert.equal(t.translateText('Manage Chrome app settings.').translated, '管理 Chrome 应用设置。');
+  assert.equal(t.translateText('Confirm before the agent continues').translated, '智能体继续前需要你的确认');
+  assert.equal(t.translateText('Allow Send email?').translated, '是否允许 Send email？');
+  assert.equal(t.translateText('Take over myself').translated, '由我亲自接管');
+  assert.equal(t.translateText('Deny & Stop').translated, '拒绝并停止');
+  assert.equal(t.translateText('Verified by Antigravity').translated, '由 Antigravity 验证');
+  assert.equal(
+    t.translateText('Screenshot of Send button in Mail').translated,
+    'Mail 中 Send button 的截图'
+  );
+  assert.equal(t.translateText('Click again in Mail.').translated, '请在 Mail 中再次点击。');
+  assert.equal(t.translateText('Failed to send interaction: timeout').translated, '发送交互失败：timeout');
+  assert.equal(t.translateText('Filter agents').translated, '筛选智能体');
+  assert.equal(t.translateText('Stop all agents').translated, '停止所有智能体');
+  assert.equal(t.translateText('No agent is working right now.').translated, '当前没有正在运行的智能体。');
+
+  // 3) Gemini API Key (BYOK) 与 GitHub / WSL / SSH 文案（保护反引号内命令/环境变量原样）
+  assert.equal(t.translateText('API Keys').translated, 'API 密钥');
+  assert.equal(t.translateText('Gemini API Key').translated, 'Gemini API 密钥');
+  assert.equal(t.translateText('Using your Gemini API key').translated, '正在使用你的 Gemini API 密钥');
+  assert.equal(
+    t.translateText('Changes take effect after restarting Antigravity.').translated,
+    '重启 Antigravity 后更改生效。'
+  );
+  assert.equal(
+    t.translateText('Saved Gemini API key ending in abcd').translated,
+    '已保存尾号为 abcd 的 Gemini API 密钥'
+  );
+  assert.equal(
+    t.translateText('Connect GitHub: run `gh auth login` in a terminal').translated,
+    '连接 GitHub：请在终端中运行 `gh auth login`'
+  );
+  assert.equal(
+    t.translateText('GitHub rejected `GH_TOKEN`. Update or unset it, then restart the app.').translated,
+    'GitHub 拒绝了 `GH_TOKEN`。请更新或取消设置后重启应用。'
+  );
+  assert.equal(t.translateText('Windows Subsystem for Linux').translated, '适用于 Linux 的 Windows 子系统 (WSL)');
+  assert.equal(t.translateText('Local Windows environment').translated, '本地 Windows 环境');
+  assert.equal(t.translateText('Download the Antigravity IDE').translated, '下载 Antigravity IDE');
+  assert.equal(t.translateText('Passkeys').translated, '通行密钥');
+
+  // 4) 受保护斜杠指令依然 100% 原样不动
+  assert.equal(t.translateText('/plan').changed, false);
+  assert.equal(t.translateText('/swarm').changed, false);
+});
+
 
 
 
