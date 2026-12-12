@@ -25,6 +25,17 @@
     },
     {
       "keywords": [
+        "save",
+        "rule",
+        "always",
+        "allow"
+      ],
+      "pattern": "^Save\\s+rule\\s+to\\s+always\\s+allow\\s+([\\s\\S]+)\\?$",
+      "flags": "i",
+      "replacement": "是否保存始终允许 $1 的规则？"
+    },
+    {
+      "keywords": [
         "yes",
         "always",
         "allow",
@@ -43,7 +54,7 @@
       ],
       "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+'([\\s\\S]+)'\\s+(?:in|for)\\s+this\\s+conversation$",
       "flags": "i",
-      "replacement": "是，且在本次对话中始终允许：'$1'"
+      "replacement": "是，并在本会话中始终允许：'$1'"
     },
     {
       "keywords": [
@@ -85,7 +96,7 @@
       ],
       "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+([\\s\\S]+)\\s+(?:in|for)\\s+this\\s+conversation$",
       "flags": "i",
-      "replacement": "是，且在本次对话中始终允许：$1"
+      "replacement": "是，并在本会话中始终允许：$1"
     },
     {
       "keywords": [
@@ -114,7 +125,7 @@
         "always",
         "allow"
       ],
-      "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+([\\s\\S]+)$",
+      "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+(?!['\"]?$)([\\s\\S]+)$",
       "flags": "i",
       "replacement": "是，并始终允许：$1"
     },

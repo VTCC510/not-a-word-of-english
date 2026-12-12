@@ -827,6 +827,25 @@
         dissolveGroup(group);
         return;
       }
+      if (group.slotted) {
+        if (!group.anchor || group.anchor.parentNode !== parent) {
+          dissolveGroup(group);
+          return;
+        }
+        for (let i = 0; i < nodes.length; i++) {
+          const expected = nodes[i];
+          if (!expected || expected.parentNode !== parent || expected.nodeType !== 3) {
+            dissolveGroup(group);
+            return;
+          }
+          const gRec = textRecords.get(expected);
+          if (gRec && expected.nodeValue !== gRec.trans && expected.nodeValue !== gRec.orig) {
+            dissolveGroup(group);
+            return;
+          }
+        }
+        return;
+      }
       const firstIdx = Array.prototype.indexOf.call(parent.childNodes, nodes[0]);
       if (firstIdx === -1) {
         dissolveGroup(group);
@@ -979,6 +998,233 @@
       }
     }
 
+    const SLOTTED_PERMISSION_RULES = [
+      {
+        prefix: "yes, and always allow '",
+        suffix: "' in this conversation",
+        zhPrefix: "是，并在本会话中始终允许：'",
+        zhSuffix: "'",
+        biSuffix: "' (in this conversation)",
+      },
+      {
+        prefix: "yes, and always allow '",
+        suffix: "' for this conversation",
+        zhPrefix: "是，并在本会话中始终允许：'",
+        zhSuffix: "'",
+        biSuffix: "' (for this conversation)",
+      },
+      {
+        prefix: "yes, and always allow '",
+        suffix: "'",
+        zhPrefix: "是，并始终允许：'",
+        zhSuffix: "'",
+        biSuffix: "'",
+      },
+      {
+        prefix: "yes, and always allow '",
+        suffix: "' in this workspace",
+        zhPrefix: "是，并在当前项目中始终允许：'",
+        zhSuffix: "'",
+        biSuffix: "' (in this workspace)",
+      },
+      {
+        prefix: "yes, and always allow '",
+        suffix: "' in this project",
+        zhPrefix: "是，并在当前项目中始终允许：'",
+        zhSuffix: "'",
+        biSuffix: "' (in this project)",
+      },
+      {
+        prefix: "yes, and always allow '",
+        suffix: "' in this session",
+        zhPrefix: "是，并在当前会话中始终允许：'",
+        zhSuffix: "'",
+        biSuffix: "' (in this session)",
+      },
+      {
+        prefix: "yes, save rule for '",
+        suffix: "' in this conversation",
+        zhPrefix: "是，并在本会话中保存规则：'",
+        zhSuffix: "'",
+        biSuffix: "' (in this conversation)",
+      },
+      {
+        prefix: "yes, save rule for '",
+        suffix: "' globally",
+        zhPrefix: "是，并全局保存规则：'",
+        zhSuffix: "'",
+        biSuffix: "' (globally)",
+      },
+      {
+        prefix: "yes, allow downloads from",
+        suffix: "for this run",
+        zhPrefix: "是，仅本次允许从 ",
+        zhSuffix: " 下载",
+        biSuffix: " 下载 (for this run)",
+      },
+      {
+        prefix: "yes, allow downloads from",
+        suffix: "in this conversation",
+        zhPrefix: "是，并在本会话中允许从 ",
+        zhSuffix: " 下载",
+        biSuffix: " 下载 (in this conversation)",
+      },
+      {
+        prefix: "yes, always allow downloads from",
+        suffix: "",
+        zhPrefix: "是，并始终允许从此来源下载：",
+        zhSuffix: "",
+      },
+      {
+        prefix: "yes, allow",
+        suffix: "in this conversation",
+        zhPrefix: "是，并在本会话中允许：",
+        zhSuffix: "",
+        biSuffix: " (in this conversation)",
+      },
+      {
+        prefix: "yes, always allow",
+        suffix: "",
+        zhPrefix: "是，并始终允许：",
+        zhSuffix: "",
+      },
+    ];
+
+    function processSlottedPermissionLabel(parent) {
+      if (!enabled || tripped || !parent || parent.nodeType !== 1) return false;
+      const parentTag = String(parent.tagName || '').toUpperCase();
+      if (translator.attributeOnlyTags.has(parentTag)) return false;
+
+      const cls = classifyElement(parent);
+      if (cls === 'hard-immune' || cls === 'prose-immune') return false;
+
+      const children = parent.childNodes;
+      if (!children || children.length < 2) return false;
+
+      const prefixNodes = [];
+      const suffixNodes = [];
+      let strongEl = null;
+      let seenStrong = false;
+
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        if (!child || child.nodeType === 8) continue;
+        if (child.nodeType === 3) {
+          if (seenStrong) suffixNodes.push(child);
+          else prefixNodes.push(child);
+          continue;
+        }
+        if (
+          child.nodeType === 1 &&
+          !seenStrong &&
+          String(child.tagName || '').toUpperCase() === 'STRONG'
+        ) {
+          strongEl = child;
+          seenStrong = true;
+          continue;
+        }
+        return false;
+      }
+
+      if (!strongEl || prefixNodes.length === 0) return false;
+
+      const allTextNodes = prefixNodes.concat(suffixNodes);
+      for (let i = 0; i < allTextNodes.length; i++) {
+        dissolveBrokenGroupIfNeeded(allTextNodes[i]);
+        if (isContested(allTextNodes[i])) return false;
+      }
+
+      let allMatchTrans = true;
+      const prefixOrigs = [];
+      const suffixOrigs = [];
+      for (let i = 0; i < allTextNodes.length; i++) {
+        const node = allTextNodes[i];
+        const curVal = node.nodeValue;
+        const rec = textRecords.get(node);
+        if (!rec || curVal !== rec.trans) {
+          allMatchTrans = false;
+        }
+        if (rec && curVal !== rec.trans && curVal !== rec.orig && CJK_RE.test(curVal)) {
+          rec.externalTouched = true;
+          recordNodeExternalChange(node);
+          markConflict();
+          if (rec.group) dissolveGroup(rec.group);
+          return false;
+        }
+        const origVal = rec ? rec.orig : curVal;
+        if (i < prefixNodes.length) prefixOrigs.push(origVal);
+        else suffixOrigs.push(origVal);
+      }
+      if (allMatchTrans) return true;
+
+      const prefixOrig = prefixOrigs.join('');
+      const suffixOrig = suffixOrigs.join('');
+      const normPrefix = prefixOrig.trim().toLowerCase();
+      const normSuffix = suffixOrig.trim().toLowerCase();
+
+      let matchedRule = null;
+      for (let i = 0; i < SLOTTED_PERMISSION_RULES.length; i++) {
+        const r = SLOTTED_PERMISSION_RULES[i];
+        if (r.prefix === normPrefix && r.suffix === normSuffix) {
+          matchedRule = r;
+          break;
+        }
+      }
+      if (!matchedRule) return false;
+
+      const leadMatch = prefixOrig.match(/^\s*/);
+      const trailMatch = suffixOrig.match(/\s*$/);
+      const leadWs = leadMatch ? leadMatch[0] : '';
+      const trailWs = trailMatch ? trailMatch[0] : '';
+
+      const targetPrefix = leadWs + matchedRule.zhPrefix;
+      const rawSuffix =
+        langMode === 'bilingual' && matchedRule.biSuffix !== undefined
+          ? matchedRule.biSuffix
+          : matchedRule.zhSuffix;
+      const targetSuffix = rawSuffix + trailWs;
+
+      const allOrigs = prefixOrigs.concat(suffixOrigs);
+      const group = {
+        nodes: allTextNodes.slice(),
+        origs: allOrigs.slice(),
+        anchor: strongEl,
+        slotted: true,
+        dissolved: false,
+      };
+
+      for (let i = 0; i < prefixNodes.length; i++) {
+        const node = prefixNodes[i];
+        const targetVal = i === 0 ? targetPrefix : '';
+        textRecords.set(node, {
+          orig: prefixOrigs[i],
+          trans: targetVal,
+          group,
+          externalTouched: false,
+        });
+        trackedTextRefs.add(wrapRef(node));
+        if (node.nodeValue !== targetVal) {
+          node.nodeValue = targetVal;
+        }
+      }
+      for (let i = 0; i < suffixNodes.length; i++) {
+        const node = suffixNodes[i];
+        const targetVal = i === 0 ? targetSuffix : '';
+        textRecords.set(node, {
+          orig: suffixOrigs[i],
+          trans: targetVal,
+          group,
+          externalTouched: false,
+        });
+        trackedTextRefs.add(wrapRef(node));
+        if (node.nodeValue !== targetVal) {
+          node.nodeValue = targetVal;
+        }
+      }
+
+      return true;
+    }
+
     function processAttributes(el) {
       if (!enabled || tripped || !el || el.nodeType !== 1) return;
       const tag = String(el.tagName || '').toUpperCase();
@@ -1107,6 +1353,7 @@
       const children = root.childNodes;
       if (!children) return;
       if (root.nodeType === 1) {
+        if (processSlottedPermissionLabel(root)) return;
         let textRun = [];
         for (let i = 0; i < children.length; i++) {
           const child = children[i];
@@ -1191,6 +1438,24 @@
             } else if (m.type === 'attributes') {
               scheduleNode(m.target);
             } else if (m.type === 'childList' && m.addedNodes) {
+              if (
+                m.target &&
+                m.target.nodeType === 1 &&
+                m.target.childNodes &&
+                m.target.childNodes.length >= 2
+              ) {
+                for (let k = 0; k < m.target.childNodes.length; k++) {
+                  const sib = m.target.childNodes[k];
+                  if (
+                    sib &&
+                    sib.nodeType === 1 &&
+                    String(sib.tagName || '').toUpperCase() === 'STRONG'
+                  ) {
+                    scheduleNode(m.target);
+                    break;
+                  }
+                }
+              }
               for (let j = 0; j < m.addedNodes.length; j++) {
                 scheduleNode(m.addedNodes[j]);
               }

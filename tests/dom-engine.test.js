@@ -382,7 +382,7 @@ test('High-risk terminal command approval preserves raw command verbatim and enf
   assert.equal(opt1.textContent, '是，仅本次允许');
   assert.equal(
     opt2.textContent,
-    "是，且在本次对话中始终允许：'rm -rf ./build'"
+    "是，并在本会话中始终允许：'rm -rf ./build'"
   );
   assert.equal(
     opt3.textContent,
@@ -403,7 +403,7 @@ test('Complex commands with inner single quotes, Chinese paths, newlines, $env v
   assert.equal(opt2Res.changed, true);
   assert.equal(
     opt2Res.translated,
-    `是，且在本次对话中始终允许：'${complexCmd}'`
+    `是，并在本会话中始终允许：'${complexCmd}'`
   );
   // 幂等性校验：二次翻译必须微秒短路，绝不重复包装
   assert.equal(t.translateText(opt2Res.translated).changed, false);
@@ -420,12 +420,12 @@ test('Complex commands with inner single quotes, Chinese paths, newlines, $env v
   assert.equal(multiLineRes.changed, true);
   assert.equal(
     multiLineRes.translated,
-    `是，且在本次对话中始终允许：'${multiLineCmd}'`
+    `是，并在本会话中始终允许：'${multiLineCmd}'`
   );
 
   assert.equal(
     t.translateText('Yes, and always allow github.com in this conversation').translated,
-    '是，且在本次对话中始终允许：github.com'
+    '是，并在本会话中始终允许：github.com'
   );
   assert.equal(
     t.translateText('Yes, and always allow "https://example.com" in this workspace').translated,
@@ -512,6 +512,87 @@ test('Complex commands with inner single quotes, Chinese paths, newlines, $env v
   assert.equal(
     writeInTextarea.getAttribute('placeholder'),
     '（拒绝并告诉智能体改用什么方式处理）'
+  );
+});
+
+test('Slotted <strong> permission options and 2.40.0 permission titles translate cleanly and toggle across modes', () => {
+  const t = createDomTranslator(bundle);
+  assert.equal(t.translateText("Yes, and always allow '").changed, false);
+  assert.equal(
+    t.translateText('Allow using this MCP tool?').translated,
+    '是否允许使用此 MCP 工具？'
+  );
+  assert.equal(
+    t.translateText('Allow running this command outside the sandbox?').translated,
+    '是否允许在沙盒外运行此命令？'
+  );
+  assert.equal(
+    t.translateText('Save rule to always allow running git push?').translated,
+    '是否保存始终允许 running git push 的规则？'
+  );
+
+  const dom = createMockDom();
+  const { body, MockElement, MockText } = dom;
+
+  const opt2El = new MockElement('div');
+  const opt2Strong = new MockElement('strong');
+  opt2Strong.appendChild(new MockText('git push origin main v2.3.0'));
+  opt2El.appendChild(new MockText("Yes, and always allow '"));
+  opt2El.appendChild(opt2Strong);
+  opt2El.appendChild(new MockText("' in this conversation"));
+
+  const opt3El = new MockElement('div');
+  const opt3Strong = new MockElement('strong');
+  opt3Strong.appendChild(new MockText('git push origin main v2.3.0'));
+  opt3El.appendChild(new MockText("Yes, and always allow '"));
+  opt3El.appendChild(opt3Strong);
+  opt3El.appendChild(new MockText("'"));
+
+  const domainEl = new MockElement('div');
+  const domainStrong = new MockElement('strong');
+  domainStrong.appendChild(new MockText('github.com'));
+  domainEl.appendChild(new MockText('Yes, always allow '));
+  domainEl.appendChild(domainStrong);
+
+  body.appendChild(opt2El);
+  body.appendChild(opt3El);
+  body.appendChild(domainEl);
+
+  const { controller } = installDomEngine(dom.win, bundle);
+
+  assert.equal(opt2El.childNodes.length, 3);
+  assert.equal(opt2Strong.textContent, 'git push origin main v2.3.0');
+  assert.equal(
+    opt2El.textContent,
+    "是，并在本会话中始终允许：'git push origin main v2.3.0'"
+  );
+  assert.equal(
+    opt3El.textContent,
+    "是，并始终允许：'git push origin main v2.3.0'"
+  );
+  assert.equal(domainEl.textContent, '是，并始终允许：github.com');
+
+  controller.setMode('en');
+  assert.equal(
+    opt2El.textContent,
+    "Yes, and always allow 'git push origin main v2.3.0' in this conversation"
+  );
+  assert.equal(
+    opt3El.textContent,
+    "Yes, and always allow 'git push origin main v2.3.0'"
+  );
+  assert.equal(domainEl.textContent, 'Yes, always allow github.com');
+
+  controller.setMode('bilingual');
+  assert.equal(
+    opt2El.textContent,
+    "是，并在本会话中始终允许：'git push origin main v2.3.0' (in this conversation)"
+  );
+
+  controller.setMode('zh');
+  assert.equal(
+    opt2El.textContent,
+    "是，并在本会话中始终允许：'git push origin main v2.3.0'"
   );
 });
 
