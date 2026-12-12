@@ -379,7 +379,7 @@ test('High-risk terminal command approval preserves raw command verbatim and enf
   assert.equal(heading.textContent, '该命令需要人工批准');
   assert.equal(warning.textContent, '此命令将在沙盒外运行');
   assert.equal(reqLine.textContent, '请求授权执行命令：rm -rf ./build');
-  assert.equal(opt1.textContent, '是，仅允许这一次');
+  assert.equal(opt1.textContent, '是，仅本次允许');
   assert.equal(
     opt2.textContent,
     "是，且在本次对话中始终允许：'rm -rf ./build'"
@@ -472,10 +472,47 @@ test('Complex commands with inner single quotes, Chinese paths, newlines, $env v
   installDomEngine(dom.win, bundle);
 
   assert.equal(titleEl.textContent, '是否允许 push update to GitHub？');
-  assert.equal(opt1Btn.textContent, '是，仅允许这一次');
+  assert.equal(opt1Btn.textContent, '是，仅本次允许');
   assert.equal(opt2Btn.textContent, opt2Res.translated);
   assert.equal(opt3Btn.textContent, opt3Res.translated);
   assert.equal(submitBtn.textContent, '提交');
+
+  assert.equal(t.translateText('Yes, allow this time').translated, '是，仅本次允许');
+  assert.equal(t.translateText('Yes, allow once').translated, '是，仅本次允许');
+  assert.equal(
+    t.translateText('Yes, and always allow in this conversation').translated,
+    '是，并在本会话中始终允许'
+  );
+  assert.equal(
+    t.translateText('Yes, and always allow  for this conversation').translated,
+    '是，并在本会话中始终允许'
+  );
+  assert.equal(t.translateText('Yes, and always allow').translated, '是，并始终允许');
+  assert.equal(
+    t.translateText('No (tell the agent what to do instead)').translated,
+    '否（拒绝并告诉智能体改用什么方式处理）'
+  );
+  assert.equal(
+    t.translateText('(tell the agent what to do instead)').translated,
+    '（拒绝并告诉智能体改用什么方式处理）'
+  );
+
+  const writeInDom = createMockDom();
+  const writeInCard = new writeInDom.MockElement('div', { 'data-testid': 'command-approval-card' });
+  const writeInLabel = new writeInDom.MockElement('span');
+  writeInLabel.appendChild(new writeInDom.MockText('No'));
+  const writeInTextarea = new writeInDom.MockElement('textarea', {
+    placeholder: '(tell the agent what to do instead)'
+  });
+  writeInCard.appendChild(writeInLabel);
+  writeInCard.appendChild(writeInTextarea);
+  writeInDom.body.appendChild(writeInCard);
+  installDomEngine(writeInDom.win, bundle);
+  assert.equal(writeInLabel.textContent, '否');
+  assert.equal(
+    writeInTextarea.getAttribute('placeholder'),
+    '（拒绝并告诉智能体改用什么方式处理）'
+  );
 });
 
 test('Physical immunity sandbox isolates Monaco, xterm, File Viewer code, breadcrumbs, prose, and streaming word spans', () => {
@@ -2267,6 +2304,219 @@ test('Antigravity 2.38.0 Chrome cookie import, Computer Use permissions/confirma
   // 4) 受保护斜杠指令依然 100% 原样不动
   assert.equal(t.translateText('/plan').changed, false);
   assert.equal(t.translateText('/swarm').changed, false);
+});
+
+test('Antigravity 2.40.0: Agent error banner (split JSX), Automations conversation options, and new UI modules translate accurately', () => {
+  const dom = createMockDom();
+  const { body, MockElement, MockText } = dom;
+
+  // 1) 对话上方 Agent 报错弹窗（含拆分 <span> 链接）
+  const errCard = new MockElement('div');
+  const errTitle = new MockElement('div');
+  errTitle.appendChild(new MockText('Agent terminated due to error'));
+  const errBody = new MockElement('span');
+  errBody.appendChild(new MockText('You can prompt the model to try again or start a new conversation if the error persists.'));
+  const errHelpWrap = new MockElement('span');
+  errHelpWrap.appendChild(new MockText('See our'));
+  const errLink = new MockElement('a', { href: 'https://antigravity.google/docs/troubleshooting' });
+  errLink.appendChild(new MockText('troubleshooting guide'));
+  errHelpWrap.appendChild(errLink);
+  errHelpWrap.appendChild(new MockText('for more help.'));
+  errCard.appendChild(errTitle);
+  errCard.appendChild(errBody);
+  errCard.appendChild(errHelpWrap);
+  body.appendChild(errCard);
+
+  installDomEngine(dom.win, bundle);
+
+  assert.equal(errTitle.textContent, '智能体因错误而终止');
+  assert.equal(
+    errBody.textContent,
+    '你可以提示模型重试，如果错误持续存在，请开启一个新对话。'
+  );
+  assert.equal(errHelpWrap.childNodes[0].nodeValue, '请参阅我们的');
+  assert.equal(errLink.textContent, '故障排查指南');
+  assert.equal(errHelpWrap.childNodes[2].nodeValue, '以获取更多帮助。');
+
+  const t = createDomTranslator(bundle);
+  // 相邻报错分支
+  assert.equal(t.translateText('Authentication expired').translated, '身份验证已过期');
+  assert.equal(t.translateText('Organization prepaid AI credits are empty').translated, '组织预付 AI 积分已耗尽');
+  assert.equal(t.translateText('Pay-as-you-go usage is not enabled').translated, '未启用按量付费');
+
+  // 2) Automations 新建/编辑对话模式选项与动态模板
+  assert.equal(t.translateText('Same conversation each run').translated, '每次运行复用同一对话');
+  assert.equal(t.translateText('New conversation each run').translated, '每次运行新建对话');
+  assert.equal(
+    t.translateText('Each run continues this automation’s latest unarchived conversation, or starts one if there is none.').translated,
+    '每次运行都会继续此自动化任务最近一次未归档的对话；如果没有，则会开启一个新对话。'
+  );
+  assert.equal(t.translateText('Required to save: Prompt').translated, '保存/创建前缺少必填项：Prompt');
+  assert.equal(
+    t.translateText('Gemini 3 Pro is no longer available. Runs use Gemini 4 Pro instead.').translated,
+    'Gemini 3 Pro 已不可用，后续运行将改用 Gemini 4 Pro。'
+  );
+
+  // 3) 2.39/2.40 新增功能模块
+  assert.equal(t.translateText('Remote Control Instances').translated, '远程控制实例');
+  assert.equal(t.translateText('Dictation languages').translated, '听写语言');
+  assert.equal(t.translateText('Save audio recordings').translated, '保存音频录音');
+  assert.equal(t.translateText('GitHub Policies').translated, 'GitHub 策略');
+  assert.equal(t.translateText('Fork conversation in this folder').translated, '在此文件夹中派生对话');
+  assert.equal(t.translateText('Target text in PDF...').translated, '在 PDF 中搜索文本...');
+  assert.equal(t.translateText('Download PDF').translated, '下载 PDF');
+});
+
+test('Antigravity 2.40.0 marketplace: Expo, updated mumo, CAD and Simulation, 21 More Plugins, and Google Developer plugins translate accurately', () => {
+  const t = createDomTranslator(bundle);
+
+  assert.match(
+    t.translateText('Develop, verify, deploy, and monitor mobile apps with Expo and React Native, from Expo docs to EAS builds, TestFlight, and app stores.').translated,
+    /使用 Expo 和 React Native 开发/
+  );
+  assert.match(
+    t.translateText('Bring Claude, GPT, Kimi & more into Antigravity. Run a multi-model panel with cross-model reactions, or ask one model for a second opinion. US & Canada only.').translated,
+    /仅限美国与加拿大地区/
+  );
+  assert.equal(t.translateText('CAD and Simulation').translated, 'CAD 与物理仿真');
+  assert.match(
+    t.translateText('Search U.S. case law, federal dockets and filings, judges and oral arguments from CourtListener, and verify legal citations. Includes skills for legal research, citation checking, docket research and judge research.').translated,
+    /CourtListener 中检索美国判例法/
+  );
+  assert.match(
+    t.translateText('Search and access more data. Search the web, scrape any page into clean Markdown or structured data, and interact with live pages through hosted Firecrawl MCP.').translated,
+    /Firecrawl MCP/
+  );
+  assert.match(
+    t.translateText('Work with local Obsidian vaults using the Obsidian CLI and skills for Markdown, Bases, Canvas, Sync and Publish, web extraction, and templates.').translated,
+    /Obsidian CLI/
+  );
+  assert.match(
+    t.translateText('Real-time SAST guardrails, supply chain package risk enrichment, and secrets/SCA scanning of agent file edits, powered by Palo Alto Networks Cortex AppSec.').translated,
+    /Cortex AppSec/
+  );
+  assert.match(
+    t.translateText("Draft client-ready legal documents through natural conversation. Every document is generated deterministically from your firm's approved precedents in Smarter Drafter.").translated,
+    /Smarter Drafter/
+  );
+  assert.match(
+    t.translateText('Android CLI is the official command-line interface that standardizes core Android development competencies for agent-first workflows. It gives coding agents and developers an entry point to the official tools, skills, and documentation needed to build for Android efficiently.').translated,
+    /Android CLI 是官方命令行工具/
+  );
+});
+
+test('Floating language widget has uniform pill width, unified 中文/中英/英文 labels, and no desc/foot clutter', () => {
+  const dom = createMockDom();
+  const res = installDomEngine(dom.win, bundle);
+  assert.equal(res.installed, true);
+
+  const host =
+    dom.body.childNodes.find((n) => n.id === 'nawe-floating-root') ||
+    (dom.doc.documentElement && dom.doc.documentElement.childNodes.find((n) => n.id === 'nawe-floating-root'));
+  assert.ok(host);
+  const shadow = host.shadowRoot;
+  assert.ok(shadow);
+
+  const styleEl = shadow.childNodes.find((el) => el.tagName === 'STYLE');
+  assert.ok(styleEl);
+  assert.match(styleEl.textContent, /width:\s*68px;/);
+  assert.match(styleEl.textContent, /box-sizing:\s*border-box;/);
+  assert.doesNotMatch(styleEl.textContent, /\.nawe-desc|\.nawe-foot/);
+
+  const wrap = shadow.childNodes.find((el) => el.className === 'nawe-wrap');
+  const panel = wrap.childNodes.find((el) => String(el.className || '').includes('nawe-panel'));
+  const pill = wrap.childNodes.find((el) => String(el.className || '').includes('nawe-pill'));
+  assert.ok(panel && pill);
+
+  // 面板仅包含 head / conflictTip / seg，不含 desc 与 foot
+  assert.equal(panel.childNodes.length, 3);
+  const seg = panel.childNodes[2];
+  assert.deepEqual(
+    seg.childNodes.map((b) => b.textContent),
+    ['中文', '中英', '英文']
+  );
+
+  // 胶囊在三种模式下短标签严格等长为 中文 / 中英 / 英文
+  const pillText = pill.childNodes[1];
+  assert.equal(pillText.textContent, '中文');
+  res.controller.setMode('bilingual');
+  assert.equal(pillText.textContent, '中英');
+  assert.equal(panel.childNodes.length, 3);
+  res.controller.setMode('en');
+  assert.equal(pillText.textContent, '英文');
+  assert.equal(panel.childNodes.length, 3);
+});
+
+test('Plugin detail Overview (Readme DOM splits) and full multi-line YAML Skills descriptions translate cleanly', () => {
+  const dom = createMockDom();
+  const { body, MockElement, MockText } = dom;
+
+  // 1) 真实 <section aria-label="Readme"> 含 <strong>/<code> 拆分节点
+  const readmeSec = new MockElement('section', { 'aria-label': 'Readme' });
+  const h2 = new MockElement('h2');
+  h2.appendChild(new MockText('Full-stack hardware design & visualization'));
+  const p = new MockElement('p');
+  p.appendChild(new MockText('Every part, assembly, circuit, and simulation is backed by '));
+  const strong = new MockElement('strong');
+  strong.appendChild(new MockText('real engineering kernels and solvers'));
+  p.appendChild(strong);
+  p.appendChild(new MockText(' — never fabricated numbers or hand-waved approximations.'));
+  const cmdHint = new MockElement('p');
+  cmdHint.appendChild(new MockText('Initialize modern Android projects from official templates using '));
+  const codeEl = new MockElement('code');
+  codeEl.appendChild(new MockText('android create'));
+  cmdHint.appendChild(codeEl);
+  cmdHint.appendChild(new MockText('.'));
+  readmeSec.appendChild(h2);
+  readmeSec.appendChild(p);
+  readmeSec.appendChild(cmdHint);
+
+  // 2) 详情页壳提示与 O3 技能行完整多行 YAML description
+  const shellMsg = new MockElement('p');
+  shellMsg.appendChild(
+    new MockText('Install this plugin to see the commands it adds, along with its skills, agents and MCP servers.')
+  );
+  const skillDescSpan = new MockElement('span');
+  skillDescSpan.appendChild(
+    new MockText(
+      'Checks every legal citation in a document (brief, contract, opinion, memo or AI draft) against DirectCase sources: is each provision or decision found, does it say what the document makes of it, and does quoted wording match. Trigger it for requests to verify or check the citations in a text.'
+    )
+  );
+
+  body.appendChild(readmeSec);
+  body.appendChild(shellMsg);
+  body.appendChild(skillDescSpan);
+
+  installDomEngine(dom.win, bundle);
+
+  assert.equal(h2.textContent, '全栈硬件设计与可视化');
+  assert.equal(strong.textContent, '真实的工程几何内核与物理求解器');
+  assert.equal(cmdHint.childNodes[0].nodeValue, '使用以下命令基于官方模板初始化现代 Android 项目： ');
+  assert.equal(codeEl.textContent, 'android create');
+  assert.equal(shellMsg.textContent, '安装此插件后，即可查看其添加的指令、技能、智能体与 MCP 服务器。');
+  assert.match(skillDescSpan.textContent, /对照 DirectCase 权威来源核查文档/);
+
+  // 3) 抽检多行 YAML 合并后的完整技能描述（CAD / CourtListener / Expo / Data Agent Kit / Sinch）
+  const t = createDomTranslator(bundle);
+  assert.match(
+    t.translateText(
+      "Desktop PCB layout, schematic capture, ECAD-MCAD co-design, DRC/DFM checks, fabrication exports (STEP, Gerber, ODB++, IPC-2581, BOM), and desktop analog circuit simulation. Use for commercial desktop PCB and schematic projects. Don't use if open-source PCB or SPICE tools are explicitly requested."
+    ).translated,
+    /桌面端 PCB 布局/
+  );
+  assert.match(
+    t.translateText(
+      "Finds and reads federal court dockets and filings in CourtListener's RECAP archive of PACER records. Use when the user asks for a docket, the filings or latest activity in a federal case, a complaint, motion, order, or brief, cases involving a party or attorney, or cases before a particular judge, wants to follow a case or get docket alerts, or mentions RECAP or PACER. Load the `courtlistener` skill first. Don't use for finding case law by topic; use an opinion search for that."
+    ).translated,
+    /CourtListener 的 PACER 记录 RECAP 档案库/
+  );
+  assert.match(
+    t.translateText(
+      'Entry point for Expo and EAS tasks. Load first when the request mentions Expo, EAS, Expo Go, or an expo-* package, or the project has an expo dependency. Identify the goal, apply shared SDK and setup rules, and select the relevant skill. Includes fully specified tasks; excludes React Native projects without Expo or EAS signals.'
+    ).translated,
+    /Expo 与 EAS 任务的总入口技能/
+  );
+  assert.equal(t.translateText('2 MCP servers failed to start').translated, '2 个 MCP 服务器启动失败');
 });
 
 

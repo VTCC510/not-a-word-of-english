@@ -262,6 +262,10 @@
     "Split Terminal": "拆分终端",
     "New Terminal": "新建终端",
     "Stop all agents": "停止所有智能体",
+    "Stop all desktop agents": "停止所有桌面智能体",
+    "Open workspace": "打开工作区",
+    "Open workspaces": "打开多个工作区",
+    "Select Download Folder": "选择下载文件夹",
     "Review in Hub": "在主窗口中查看",
     "Deny && Stop": "拒绝并停止",
     "Deny & Stop": "拒绝并停止"
@@ -430,7 +434,17 @@
       "Binary not found": "未找到可执行文件",
       "WSL setup failed": "WSL 环境配置失败",
       "Startup failed": "启动失败",
-      "Cannot open folder": "无法打开文件夹"
+      "Cannot open folder": "无法打开文件夹",
+      "Open workspace": "打开工作区",
+      "Open workspaces": "打开多个工作区",
+      "Select Download Folder": "选择下载文件夹",
+      "The connection was closed before it finished.": "连接在完成前已关闭。",
+      "Antigravity needs a Linux host on x64 or arm64 with glibc 2.26 or newer.": "Antigravity 需要 x64 或 arm64 架构且 glibc 2.26 或更高版本的 Linux 主机。",
+      "SSH authentication failed. Click Reconnect to sign in again.": "SSH 身份验证失败。请点击“重新连接”再次登录。",
+      "SSH authentication failed. Antigravity can't answer password or code prompts on Windows yet: set up key-based login with ssh-agent, then try again.": "SSH 身份验证失败。Antigravity 在 Windows 上暂不支持密码或验证码交互提示：请先通过 ssh-agent 配置密钥登录，然后重试。",
+      "The remote server is out of date. Reconnect to restart and update it.": "远程服务器版本过旧。请重新连接以重启并更新。",
+      "The Antigravity server on the SSH host stopped. Reconnect to start it again.": "SSH 主机上的 Antigravity 服务器已停止。请重新连接以重新启动。",
+      "The SSH connection closed. Check your network connection, then reconnect.": "SSH 连接已关闭。请检查网络连接后重新连接。"
     },
     "patterns": [
       {
@@ -552,6 +566,46 @@
         "pattern": "^Protocol:\\s*(.+)$",
         "flags": "",
         "replacement": "协议：$1"
+      },
+      {
+        "pattern": "^Continue only if you just chose to sign in from the\\s+(.+?)\\s+window\\.\\s+Your browser opens the sign-in page;\\s+once you sign in,\\s+(.+?)\\s+gets access to that account\\.$",
+        "flags": "",
+        "replacement": "仅当你刚从 $1 窗口选择登录时才继续。浏览器将打开登录页面；登录完成后，$2 将获得该账号的访问权限。"
+      },
+      {
+        "pattern": "^Sign-in page:\\s*(.+)$",
+        "flags": "",
+        "replacement": "登录页面：$1"
+      },
+      {
+        "pattern": "^Windows SSH hosts aren't supported yet\\.\\s*(.+)$",
+        "flags": "",
+        "replacement": "暂不支持 Windows SSH 主机。$1"
+      },
+      {
+        "pattern": "^The SSH host isn't supported\\.\\s*(.+?)\\s+Windows and macOS hosts aren't supported yet\\.$",
+        "flags": "",
+        "replacement": "不支持该 SSH 主机。$1 暂不支持 Windows 和 macOS 主机。"
+      },
+      {
+        "pattern": "^Couldn't connect to the SSH host\\.\\s*Check its name, your network and ssh config \\(e\\.g\\. a ProxyCommand\\), and that ssh to it works in a terminal(.*)\\.$",
+        "flags": "",
+        "replacement": "无法连接到 SSH 主机。请检查主机名、网络与 SSH 配置（如 ProxyCommand），并确认在终端中可直接通过 ssh 连接。"
+      },
+      {
+        "pattern": "^Error code:\\s*([^\\s]+)$",
+        "flags": "",
+        "replacement": "错误代码：$1"
+      },
+      {
+        "pattern": "^Logs:\\s*([^\\r\\n]+)$",
+        "flags": "",
+        "replacement": "日志：$1"
+      },
+      {
+        "pattern": "^(.+?)\\s+reported:\\s*(.+)$",
+        "flags": "",
+        "replacement": "$1 报告：$2"
       }
     ]
   }

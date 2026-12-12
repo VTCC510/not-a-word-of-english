@@ -821,6 +821,22 @@ function isMcpAppViewSession(targetSession) {
   }
 }
 
+function isHubBrowserSession(targetSession) {
+  try {
+    if (!targetSession || typeof targetSession.getStoragePath !== 'function') return false;
+    const storagePath = targetSession.getStoragePath();
+    if (typeof storagePath !== 'string' || !storagePath) return false;
+    const normalized = storagePath.replace(/\\/g, '/').replace(/\/+$/, '');
+    const baseName = normalized.split('/').pop() || '';
+    return (
+      /(?:^|\/)Partitions\/(?:hub-browser|agy-browser-stream|agy-script-jail)-/i.test(normalized) ||
+      /^(?:hub-browser|agy-browser-stream|agy-script-jail)-/i.test(baseName)
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
 function registerDefaultSessionFramePreload(
   electron,
   options = {},
@@ -844,6 +860,10 @@ function registerDefaultSessionFramePreload(
         }
         if (isMcpAppViewSession(sess)) {
           // MCP App 视图独立分区（persist:agy-mcp-app-*）运行外部 MCP UI 沙盒，零注册退出
+          return;
+        }
+        if (isHubBrowserSession(sess)) {
+          // Antigravity 内嵌浏览器与隔离沙盒分区（persist:hub-browser-* 等）运行外部网页，零注册退出
           return;
         }
         if (isSshRemoteSession(sess)) {
@@ -1967,4 +1987,7 @@ module.exports = {
   createElectronProxy,
   installModuleLoadHook,
   installMainHook,
+  isSshRemoteSession,
+  isMcpAppViewSession,
+  isHubBrowserSession,
 };

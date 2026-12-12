@@ -14,6 +14,21 @@
 
 ---
 
+## v2.3.0 (2026-12-12)
+
+- **适配版本**：Google Antigravity `2.38.0` → `2.40.0`
+- **涉及文件**：`src/{main-hook,dom-engine}.js`、`dict/{native-menu,ui-static,ui-patterns}.json`、`tests/{main-hook,dom-engine}.test.js`、`package.json`、`README.md`、`CHANGELOG.md`、`AGENTS.md`
+- **核心改动**：
+  1. **内嵌浏览器持久分区隔离加固**：在 `src/main-hook.js` 中新增 `isHubBrowserSession`，在 `session-created` 阶段显式跳过 `2.40.0` 新增的 `persist:hub-browser-*`（`Partitions/hub-browser-*`）以及 `agy-browser-stream-*` / `agy-script-jail-*` 隔离分区，零侵入外部网页浏览会话。
+  2. **悬浮语言切换按钮 UI 精修**：在 `src/dom-engine.js` 中将胶囊与面板三模式名称统一为 **`中文` / `中英` / `英文`**，固定胶囊宽度为 `68px` 消除模式切换时的宽度跳动；彻底移除模式说明文案与底部拖动提示，统一面板内边距与 `box-sizing: border-box`，保证三模式下面板与按钮尺寸完全一致。
+  3. **2.38.0 → 2.40.0 原生层与渲染层全量补全**：
+     - 原生层（`dict/native-menu.json`）：补全 `Stop all desktop agents` 托盘菜单、`Open workspace` / `Open workspaces` / `Select Download Folder` 文件框、`Finish this sign-in` 与 `sshErrorText.js` 多行报错模板。
+     - 渲染层（`dict/ui-static.json`、`dict/ui-patterns.json`）：补全对话上方 **`Agent terminated due to error`** 报错弹窗（含拆分 `<span>` 中的 `See our` / `troubleshooting guide` / `for more help.` 及全部相邻配额/策略/验证分支）、**Automations** `Same conversation each run` / `New conversation each run` 及新版调度/模型/身份选项、以及 Remote Control、Voice & Dictation、Computer Use、GitHub Policies、AI Credits / GCP License、Onboarding、Marketplace 状态标签与 PDF/媒体查看器文案；并精修对话权限审批选项文案（`Yes, allow this time/once` → `是，仅本次允许`、`Yes, and always allow in this conversation` → `是，并在本会话中始终允许`、`Yes, and always allow` → `是，并始终允许`、`No` + `(tell the agent what to do instead)` → `否（拒绝并告诉智能体改用什么方式处理）`）。
+  4. **应用市场新增与更新插件全覆盖**：通过完整 ZIP 中央目录、多行 YAML Frontmatter 与 `react-markdown` DOM 拆分解析器，拉取官方与合作伙伴市场最新目录及插件详情页（卡片描述、`suggestedPrompts`、详情页壳 UI、全部 `SKILL.md` 多行完整说明及 `README.md` 概览 DOM 文本节点），100% 覆盖 Google 开发者平台更新项、Developer Tools 新增的 **`Expo`**，以及更多插件板块新增/更新的 **`mumo`**、**`CAD and Simulation`**、**`CourtListener`**、**`Sinch`**、**`Lawve`**、**`LegalQuants`**、**`PolicyMate`**、**`Courtroom5`**、**`Whenever`**、**`Ideals`**、**`Solve Intelligence (EU)`**、**`Firecrawl`**、**`Aiven`**、**`Harvey`**、**`BoardWise`**、**`DirectCase Legal Search`**、**`Syntheia`**、**`Res Ipsa`**、**`Vasara`**、**`Smarter Drafter`**、**`Bird`**、**`Cortex AppSec`**、**`Obsidian`**。
+- **验证结果**：`node cli.js check` 通过、`npm test` 全部通过（70/70）、本机 `2.40.0` 实装与 `node cli.js verify` 校验通过。
+
+---
+
 ## v2.2.0 (2026-12-04)
 
 - **适配版本**：Google Antigravity `2.38.0`

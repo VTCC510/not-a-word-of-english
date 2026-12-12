@@ -1579,6 +1579,83 @@ test('Antigravity 2.38.0 Notification proxy, showErrorBox, Computer Use tray, Pa
   }
 });
 
+test('Antigravity 2.40.0: hub-browser-* partition isolation, Stop all desktop agents tray label, and new SSH/workspace dialogs', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { isHubBrowserSession } = require('../src/main-hook');
+
+  // 1) isHubBrowserSession 识别 hub-browser-* / agy-browser-stream-* / agy-script-jail-*
+  assert.equal(
+    isHubBrowserSession({ getStoragePath: () => 'C:\\Users\\demo\\AppData\\Roaming\\Antigravity\\Partitions\\hub-browser-tab1' }),
+    true
+  );
+  assert.equal(
+    isHubBrowserSession({ getStoragePath: () => '/home/demo/.config/Antigravity/Partitions/agy-browser-stream-abc' }),
+    true
+  );
+  assert.equal(
+    isHubBrowserSession({ getStoragePath: () => '/home/demo/.config/Antigravity/Partitions/agy-script-jail-xyz' }),
+    true
+  );
+  assert.equal(
+    isHubBrowserSession({ getStoragePath: () => '/home/demo/.config/Antigravity/Partitions/default' }),
+    false
+  );
+
+  // 2) session-created 跳过 hub-browser-* 零注册
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nawe-hub-browser-'));
+  const framePreloadFile = path.join(tmpDir, 'nawe-frame-preload.js');
+  fs.writeFileSync(framePreloadFile, '// frame preload', 'utf8');
+  const appListeners = new Map();
+  const env = createMockElectron();
+  const hookElectron = {
+    Menu: env.electron.Menu,
+    dialog: env.electron.dialog,
+    Tray: env.electron.Tray,
+    ipcMain: { handle() {} },
+    session: {
+      defaultSession: { registerPreloadScript() {}, protocol: { handle() {} } },
+    },
+    app: {
+      isReady: () => true,
+      whenReady: () => Promise.resolve(),
+      on(ev, fn) {
+        if (!appListeners.has(ev)) appListeners.set(ev, []);
+        appListeners.get(ev).push(fn);
+      },
+    },
+  };
+  installMainHook(hookElectron, nativeDict, { framePreloadPath: framePreloadFile });
+  const onSessionCreated = (appListeners.get('session-created') || [])[0];
+  assert.ok(onSessionCreated);
+  try {
+    const preloadCalls = [];
+    let protoWrapped = false;
+    onSessionCreated({
+      getStoragePath: () => 'C:\\Users\\demo\\AppData\\Roaming\\Antigravity\\Partitions\\hub-browser-123',
+      registerPreloadScript(opts) { preloadCalls.push(opts); },
+      protocol: { handle() { protoWrapped = true; } },
+    });
+    assert.equal(preloadCalls.length, 0);
+    assert.equal(protoWrapped, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 3) Stop all desktop agents 与新增原生弹窗文案
+  const tr = createNativeTranslator(nativeDict);
+  assert.equal(tr.translateMenuLabel('Stop all desktop agents'), '停止所有桌面智能体');
+  assert.equal(tr.translateDialogText('Open workspace'), '打开工作区');
+  assert.equal(tr.translateDialogText('Open workspaces'), '打开多个工作区');
+  assert.equal(tr.translateDialogText('Select Download Folder'), '选择下载文件夹');
+  assert.equal(tr.translateDialogText('Finish this sign-in on prod-box?'), '要在 prod-box 上完成此次登录吗？');
+  assert.equal(
+    tr.translateDialogText('Error code: ECONNREFUSED\nLogs: C:\\Users\\demo\\main.log'),
+    '错误代码：ECONNREFUSED\n日志：C:\\Users\\demo\\main.log'
+  );
+});
+
 
 
 

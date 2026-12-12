@@ -1364,9 +1364,9 @@
 
       if (!silent) {
         const modeLabels = {
-          zh: '已切换：标准中文',
-          bilingual: '已切换：全界面中英对照模式',
-          en: '已切换：官方英文原版',
+          zh: '已切换：中文',
+          bilingual: '已切换：中英',
+          en: '已切换：英文',
         };
         showToast(modeLabels[nextMode]);
       }
@@ -1412,8 +1412,8 @@
             if (typeof pos.left === 'number' && typeof pos.top === 'number') {
               host.style.right = 'auto';
               host.style.bottom = 'auto';
-              host.style.left = `${Math.max(8, Math.min(pos.left, (win.innerWidth || 1200) - 70))}px`;
-              host.style.top = `${Math.max(8, Math.min(pos.top, (win.innerHeight || 800) - 36))}px`;
+              host.style.left = `${Math.max(8, Math.min(pos.left, (win.innerWidth || 1200) - 76))}px`;
+              host.style.top = `${Math.max(8, Math.min(pos.top, (win.innerHeight || 800) - 38))}px`;
             }
           }
         } catch (_) {}
@@ -1423,13 +1423,15 @@
         const styleEl = doc.createElement('style');
         styleEl.textContent = `
           :host { all: initial; font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+          *, *::before, *::after { box-sizing: border-box; }
           .nawe-wrap { position: relative; user-select: none; }
           .nawe-pill {
-            display: inline-flex; align-items: center; gap: 6px;
-            height: 30px; padding: 0 11px; border-radius: 999px;
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+            width: 68px; height: 30px; padding: 0; border-radius: 999px;
             border: 1px solid rgba(148, 163, 184, 0.35);
             background: rgba(24, 24, 27, 0.84); color: #f4f4f5;
-            font-size: 12px; font-weight: 600; cursor: pointer;
+            font-family: inherit; font-size: 12px; font-weight: 600; line-height: 1;
+            white-space: nowrap; cursor: pointer;
             box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
             backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
             opacity: 0.86; transition: opacity 0.15s ease, border-color 0.15s ease;
@@ -1441,45 +1443,45 @@
           .nawe-dot.conflict { background: #f59e0b; }
           .nawe-conflict {
             display: none; font-size: 11px; line-height: 1.45;
-            padding: 6px 8px; border-radius: 7px;
+            padding: 8px 10px; border-radius: 8px; margin: 0;
             background: rgba(245, 158, 11, 0.14); color: #fcd34d;
             border: 1px solid rgba(245, 158, 11, 0.35);
           }
           .nawe-conflict.show { display: block; }
           .nawe-panel {
-            position: absolute; right: 0; bottom: 38px; width: 236px;
+            position: absolute; right: 0; bottom: 38px; width: 212px;
             background: rgba(24, 24, 27, 0.96); color: #f4f4f5;
             border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 12px;
             box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-            padding: 12px; display: none; flex-direction: column; gap: 9px;
+            padding: 12px; display: none; flex-direction: column; gap: 10px;
             backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
           }
           .nawe-panel.open { display: flex; }
           .nawe-panel.drop-down { bottom: auto; top: 38px; }
           .nawe-panel.align-left { right: auto; left: 0; }
           .nawe-head {
-            display: flex; align-items: center; justify-content: space-between;
-            font-size: 12px; font-weight: 600; color: #e4e4e7;
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            font-size: 12px; font-weight: 600; line-height: 1.25; color: #e4e4e7; margin: 0;
           }
           .nawe-tag {
-            font-size: 10px; padding: 2px 6px; border-radius: 999px;
-            background: rgba(56, 189, 248, 0.16); color: #7dd3fc; font-weight: 500;
+            display: inline-flex; align-items: center; justify-content: center;
+            height: 20px; padding: 0 7px; border-radius: 999px;
+            background: rgba(56, 189, 248, 0.16); color: #7dd3fc;
+            font-size: 10px; font-weight: 500; line-height: 1; white-space: nowrap; flex-shrink: 0;
           }
-          .nawe-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+          .nawe-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: 100%; }
           .nawe-seg button {
-            height: 28px; border-radius: 7px; border: 1px solid rgba(148, 163, 184, 0.25);
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 100%; height: 30px; padding: 0; margin: 0; border-radius: 7px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
             background: rgba(39, 39, 42, 0.9); color: #d4d4d8;
-            font-size: 11px; font-weight: 500; cursor: pointer;
+            font-family: inherit; font-size: 12px; font-weight: 500; line-height: 1;
+            white-space: nowrap; cursor: pointer;
             transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
           }
           .nawe-seg button:hover { background: rgba(63, 63, 70, 0.95); color: #ffffff; }
           .nawe-seg button.active {
             background: #2563eb; border-color: #60a5fa; color: #ffffff; font-weight: 600;
-          }
-          .nawe-desc { font-size: 11px; color: #a1a1aa; line-height: 1.45; }
-          .nawe-foot {
-            font-size: 10px; color: #71717a; line-height: 1.4;
-            border-top: 1px solid rgba(148, 163, 184, 0.15); padding-top: 7px;
           }
         `;
 
@@ -1503,13 +1505,11 @@
         seg.className = 'nawe-seg';
         const modeButtons = {};
         const modeDefs = [
-          { id: 'zh', label: '标准中文', desc: '日常界面纯简体中文，代码块与 /指令 原样保护。' },
-          { id: 'bilingual', label: '中英对照', desc: '全界面保留中英双语对照，方便核对原始术语。' },
-          { id: 'en', label: '英文原版', desc: '免重启即时恢复官方原始英文界面。' },
+          { id: 'zh', label: '中文' },
+          { id: 'bilingual', label: '中英' },
+          { id: 'en', label: '英文' },
         ];
-        const modeDescMap = {};
         for (const m of modeDefs) {
-          modeDescMap[m.id] = m.desc;
           const btn = doc.createElement('button');
           btn.type = 'button';
           btn.textContent = m.label;
@@ -1524,18 +1524,9 @@
         conflictTip.className = 'nawe-conflict';
         conflictTip.textContent = '检测到其他插件也在翻译界面，已自动礼让防冲突；如遇显示重复可关闭另一插件自带汉化。';
 
-        const modeDesc = doc.createElement('div');
-        modeDesc.className = 'nawe-desc';
-
-        const foot = doc.createElement('div');
-        foot.className = 'nawe-foot';
-        foot.textContent = '可按住按钮拖动位置 · 更改立即生效';
-
         panel.appendChild(head);
         panel.appendChild(conflictTip);
         panel.appendChild(seg);
-        panel.appendChild(modeDesc);
-        panel.appendChild(foot);
 
         const pill = doc.createElement('button');
         pill.type = 'button';
@@ -1568,13 +1559,12 @@
 
           if (panelOpen && typeof host.getBoundingClientRect === 'function') {
             const rect = host.getBoundingClientRect();
-            panel.classList.toggle('drop-down', rect.top < 170);
-            panel.classList.toggle('align-left', rect.left < 250);
+            panel.classList.toggle('drop-down', rect.top < 120);
+            panel.classList.toggle('align-left', rect.left < 226);
           }
 
-          const shortNames = { zh: '中文', bilingual: '中/EN', en: 'EN' };
+          const shortNames = { zh: '中文', bilingual: '中英', en: '英文' };
           pillText.textContent = shortNames[langMode] || '中文';
-          modeDesc.textContent = modeDescMap[langMode] || '';
 
           dot.className = 'nawe-dot';
           if (conflictDetected) dot.classList.add('conflict');
@@ -1609,7 +1599,7 @@
           const dy = e.clientY - startY;
           if (!dragged && Math.abs(dx) + Math.abs(dy) < 5) return;
           dragged = true;
-          const maxLeft = Math.max(8, (win.innerWidth || 1200) - 72);
+          const maxLeft = Math.max(8, (win.innerWidth || 1200) - 76);
           const maxTop = Math.max(8, (win.innerHeight || 800) - 38);
           const nextLeft = Math.max(8, Math.min(origLeft + dx, maxLeft));
           const nextTop = Math.max(8, Math.min(origTop + dy, maxTop));

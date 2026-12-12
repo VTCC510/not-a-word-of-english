@@ -30,6 +30,17 @@
         "allow",
         "conversation"
       ],
+      "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+(?:in|for)\\s+this\\s+conversation$",
+      "flags": "i",
+      "replacement": "是，并在本会话中始终允许"
+    },
+    {
+      "keywords": [
+        "yes",
+        "always",
+        "allow",
+        "conversation"
+      ],
       "pattern": "^Yes,\\s+and\\s+always\\s+allow\\s+'([\\s\\S]+)'\\s+(?:in|for)\\s+this\\s+conversation$",
       "flags": "i",
       "replacement": "是，且在本次对话中始终允许：'$1'"
@@ -3807,6 +3818,272 @@
         "gemini",
         "api",
         "key"
+      ]
+    },
+    {
+      "pattern": "^Required\\s+to\\s+create:\\s*(.+)$",
+      "flags": "",
+      "replacement": "创建所需项：$1",
+      "keywords": [
+        "required",
+        "create"
+      ]
+    },
+    {
+      "pattern": "^Required\\s+to\\s+continue:\\s*(.+)$",
+      "flags": "",
+      "replacement": "继续所需项：$1",
+      "keywords": [
+        "required",
+        "continue"
+      ]
+    },
+    {
+      "pattern": "^Required\\s+to\\s+save:\\s*(.+)$",
+      "flags": "",
+      "replacement": "保存所需项：$1",
+      "keywords": [
+        "required",
+        "save"
+      ]
+    },
+    {
+      "pattern": "^(.+?)\\s+is\\s+no\\s+longer\\s+available\\.\\s+Runs\\s+use\\s+(.+?)\\s+instead\\.$",
+      "flags": "",
+      "replacement": "$1 已不可用，后续运行将改用 $2。",
+      "keywords": [
+        "longer",
+        "available",
+        "runs"
+      ]
+    },
+    {
+      "pattern": "^(.+?)\\s+is\\s+no\\s+longer\\s+available\\.\\s+Runs\\s+will\\s+fail\\s+until\\s+you\\s+pick\\s+another\\s+model\\.$",
+      "flags": "",
+      "replacement": "$1 已不可用。在重新选择其他模型前，任务运行将会失败。",
+      "keywords": [
+        "longer",
+        "available",
+        "model"
+      ]
+    },
+    {
+      "pattern": "^Connect\\s+an\\s+account\\s+for\\s+(.+)$",
+      "flags": "",
+      "replacement": "为 $1 关联账号",
+      "keywords": [
+        "connect",
+        "account"
+      ]
+    },
+    {
+      "pattern": "^Runs\\s+in\\s+(.+)$",
+      "flags": "",
+      "replacement": "将于 $1 后运行",
+      "keywords": [
+        "runs"
+      ]
+    },
+    {
+      "pattern": "^Reads\\s+(.+?),\\s+read-only$",
+      "flags": "",
+      "replacement": "读取 $1（只读）",
+      "keywords": [
+        "reads",
+        "read"
+      ]
+    },
+    {
+      "pattern": "^Reads\\s+(.+)$",
+      "flags": "",
+      "replacement": "读取 $1",
+      "keywords": [
+        "reads"
+      ]
+    },
+    {
+      "pattern": "^Next\\s+run\\s+today\\s+around\\s+(.+)$",
+      "flags": "",
+      "replacement": "下次运行：今天约 $1",
+      "keywords": [
+        "next",
+        "run",
+        "today"
+      ]
+    },
+    {
+      "pattern": "^Next\\s+run\\s+tomorrow\\s+around\\s+(.+)$",
+      "flags": "",
+      "replacement": "下次运行：明天约 $1",
+      "keywords": [
+        "next",
+        "run",
+        "tomorrow"
+      ]
+    },
+    {
+      "pattern": "^Next\\s+run\\s+on\\s+(.+?)\\s+around\\s+(.+)$",
+      "flags": "",
+      "replacement": "下次运行：$1 约 $2",
+      "keywords": [
+        "next",
+        "run"
+      ]
+    },
+    {
+      "pattern": "^Every\\s+(\\d+)\\s+minutes(.*)$",
+      "flags": "",
+      "replacement": "每 $1 分钟$2",
+      "keywords": [
+        "every",
+        "minutes"
+      ]
+    },
+    {
+      "pattern": "^Every\\s+hour\\s+at\\s+:(\\d{2})$",
+      "flags": "",
+      "replacement": "每小时第 $1 分",
+      "keywords": [
+        "every",
+        "hour"
+      ]
+    },
+    {
+      "pattern": "^Available\\s+AI\\s+credits:\\s*(.+)$",
+      "flags": "",
+      "replacement": "可用 AI 积分：$1",
+      "keywords": [
+        "available",
+        "credits"
+      ]
+    },
+    {
+      "pattern": "^Failed\\s+to\\s+select\\s+workspace:\\s*(.+)$",
+      "flags": "",
+      "replacement": "选择工作区失败：$1",
+      "keywords": [
+        "failed",
+        "select",
+        "workspace"
+      ]
+    },
+    {
+      "pattern": "^Plugin\\s+Operation\\s+Error:\\s*(.+)$",
+      "flags": "",
+      "replacement": "插件操作错误：$1",
+      "keywords": [
+        "plugin",
+        "operation",
+        "error"
+      ]
+    },
+    {
+      "pattern": "^Retry\\s+loading\\s+sign-in\\s+for\\s+(.+)$",
+      "flags": "",
+      "replacement": "重试加载 $1 的登录",
+      "keywords": [
+        "retry",
+        "loading",
+        "sign"
+      ]
+    },
+    {
+      "pattern": "^Retry\\s+loading\\s+(.+)$",
+      "flags": "",
+      "replacement": "重试加载 $1",
+      "keywords": [
+        "retry",
+        "loading"
+      ]
+    },
+    {
+      "pattern": "^Sign\\s+in\\s+to\\s+(.+)$",
+      "flags": "",
+      "replacement": "登录到 $1",
+      "keywords": [
+        "sign"
+      ]
+    },
+    {
+      "pattern": "^Message\\s+from\\s+(.+)$",
+      "flags": "",
+      "replacement": "来自 $1 的消息",
+      "keywords": [
+        "message"
+      ]
+    },
+    {
+      "pattern": "^New\\s+secret\\s+for\\s+(.+)$",
+      "flags": "",
+      "replacement": "$1 的新密钥",
+      "keywords": [
+        "new",
+        "secret"
+      ]
+    },
+    {
+      "pattern": "^Secret\\s+for\\s+a\\s+new\\s+(.+)$",
+      "flags": "",
+      "replacement": "新建 $1 的密钥",
+      "keywords": [
+        "secret",
+        "new"
+      ]
+    },
+    {
+      "pattern": "^Secret\\s+for\\s+(.+)$",
+      "flags": "",
+      "replacement": "$1 的密钥",
+      "keywords": [
+        "secret"
+      ]
+    },
+    {
+      "pattern": "^Permission\\s+for\\s+(.+)$",
+      "flags": "",
+      "replacement": "$1 的权限",
+      "keywords": [
+        "permission"
+      ]
+    },
+    {
+      "pattern": "^No\\s+cookies\\s+found\\s+for\\s+(.+?)\\s+in\\s+Chrome\\.$",
+      "flags": "",
+      "replacement": "在 Chrome 中未找到 $1 的 Cookie。",
+      "keywords": [
+        "cookies",
+        "found",
+        "chrome"
+      ]
+    },
+    {
+      "pattern": "^Pushed\\s+to\\s+(.+)$",
+      "flags": "",
+      "replacement": "已推送至 $1",
+      "keywords": [
+        "pushed"
+      ]
+    },
+    {
+      "pattern": "^1 MCP server failed to start$",
+      "flags": "",
+      "replacement": "1 个 MCP 服务器启动失败",
+      "keywords": [
+        "mcp",
+        "server",
+        "failed",
+        "start"
+      ]
+    },
+    {
+      "pattern": "^(\\d+) MCP servers failed to start$",
+      "flags": "",
+      "replacement": "$1 个 MCP 服务器启动失败",
+      "keywords": [
+        "mcp",
+        "servers",
+        "failed",
+        "start"
       ]
     }
   ]
