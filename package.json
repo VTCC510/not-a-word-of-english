@@ -1,7 +1,7 @@
 {
   "name": "not-a-word-of-english",
   "version": "2.3.0",
-  "description": "安全、轻量、零外部依赖的 Google Antigravity 客户端中文本地化工具（支持纯中文 / 中英对照 / 原版切换与多插件无损兼容）",
+  "description": "[已停更 · 官方2.43.1已内置中文] 安全、轻量、零外部依赖的 Google Antigravity 客户端中文本地化工具（支持纯中文 / 中英对照 / 原版切换与多插件无损兼容）",
   "main": "cli.js",
   "bin": {
     "nawe": "./cli.js"
